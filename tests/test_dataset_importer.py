@@ -21,9 +21,13 @@ from scripts.import_dataset import (
     ALLOWED_NEON_BRANCH,
     ALLOWED_NEON_BRANCH_ID,
     ALLOWED_NEON_PROJECT_ID,
+    ALLOWED_PRODUCTION_BRANCH,
+    ALLOWED_PRODUCTION_BRANCH_ID,
+    ALLOWED_PRODUCTION_HOST,
     ALLOWED_VALIDATION_HOST,
     ALLOWED_VALIDATION_PORT,
     DEFAULT_DATA_DIR,
+    REQUIRED_PRODUCTION_CONFIRMATION,
     REQUIRED_TARGET_CONFIRMATION,
     DatasetValidationError,
     TargetValidationError,
@@ -411,6 +415,18 @@ def _set_valid_validation_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NEON_PROJECT_ID", ALLOWED_NEON_PROJECT_ID)
 
 
+_VALID_PRODUCTION_URL = (
+    f"postgresql://testuser:not-a-real-secret@{ALLOWED_PRODUCTION_HOST}:5432/"
+    f"{ALLOWED_DATABASE_NAME}?sslmode=require"
+)
+
+
+def _set_valid_production_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_valid_validation_env(monkeypatch)
+    monkeypatch.setenv("NEON_BRANCH", ALLOWED_PRODUCTION_BRANCH)
+    monkeypatch.setenv("NEON_BRANCH_ID", ALLOWED_PRODUCTION_BRANCH_ID)
+
+
 def test_valid_validation_target_passes_safety_checks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -420,6 +436,145 @@ def test_valid_validation_target_passes_safety_checks(
     assert_safe_validation_target(target)
     assert "not-a-real-secret" not in str(target)
     assert "testuser" not in str(target)
+
+
+def test_exact_production_target_passes_safety_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_valid_production_env(monkeypatch)
+    target = describe_database_target(_VALID_PRODUCTION_URL)
+    assert validate_target_safety(target, "production") == []
+    assert validate_and_prepare_connection_url(_VALID_PRODUCTION_URL, "production")[0].host == ALLOWED_PRODUCTION_HOST
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("NEON_BRANCH", "schema-validation"),
+        ("NEON_BRANCH_ID", "br-wrong-id"),
+        ("NEON_PROJECT_ID", "wrong-project-id"),
+    ],
+)
+def test_production_target_rejects_wrong_markers(
+    monkeypatch: pytest.MonkeyPatch, field: str, value: str
+) -> None:
+    _set_valid_production_env(monkeypatch)
+    monkeypatch.setenv(field, value)
+    target = describe_database_target(_VALID_PRODUCTION_URL)
+    assert validate_target_safety(target, "production")
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        f"postgresql://testuser:secret@ep-wrong.neon.tech:5432/{ALLOWED_DATABASE_NAME}?sslmode=require",
+        f"postgresql://testuser:secret@{ALLOWED_PRODUCTION_HOST}:6543/{ALLOWED_DATABASE_NAME}?sslmode=require",
+        f"postgresql://testuser:secret@{ALLOWED_PRODUCTION_HOST}:5432/other_db?sslmode=require",
+        f"postgresql://testuser:secret@{ALLOWED_PRODUCTION_HOST}:5432/{ALLOWED_DATABASE_NAME}?sslmode=require&host=evil.neon.tech",
+        f"postgresql://testuser:secret@{ALLOWED_PRODUCTION_HOST}:5432/{ALLOWED_DATABASE_NAME}?sslmode=require&sslmode=disable",
+    ],
+)
+def test_production_target_rejects_url_overrides_before_connection(
+    monkeypatch: pytest.MonkeyPatch, bad_url: str
+) -> None:
+    _set_valid_production_env(monkeypatch)
+    target = describe_database_target(bad_url)
+    assert validate_target_safety(target, "production")
+
+
+@pytest.mark.parametrize("missing", ["NEON_BRANCH", "NEON_BRANCH_ID", "NEON_PROJECT_ID", "APP_ENV"])
+def test_production_target_rejects_missing_required_markers(
+    monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    _set_valid_production_env(monkeypatch)
+    monkeypatch.delenv(missing, raising=False)
+    target = describe_database_target(_VALID_PRODUCTION_URL)
+    assert validate_target_safety(target, "production")
+
+
+def test_production_target_rejects_conflicting_branch_and_environment_markers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_valid_production_env(monkeypatch)
+    monkeypatch.setenv("DB_BRANCH", "schema-validation")
+    target = describe_database_target(_VALID_PRODUCTION_URL)
+    assert validate_target_safety(target, "production")
+    monkeypatch.delenv("DB_BRANCH")
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    assert validate_target_safety(describe_database_target(_VALID_PRODUCTION_URL), "production")
+
+
+@pytest.mark.parametrize("env_key", ["PGHOST", "PGPORT", "PGDATABASE", "PGSERVICE", "PGOPTIONS"])
+def test_production_target_rejects_libpq_overrides(
+    monkeypatch: pytest.MonkeyPatch, env_key: str
+) -> None:
+    _set_valid_production_env(monkeypatch)
+    monkeypatch.setenv(env_key, "unexpected-value")
+    target = describe_database_target(_VALID_PRODUCTION_URL)
+    assert validate_target_safety(target, "production")
+
+
+def test_production_confirmation_is_profile_specific(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_valid_production_env(monkeypatch)
+    target = describe_database_target(_VALID_PRODUCTION_URL)
+    _confirm_write(target, REQUIRED_PRODUCTION_CONFIRMATION, "production")
+    with pytest.raises(RuntimeError):
+        _confirm_write(target, REQUIRED_TARGET_CONFIRMATION, "production")
+    with pytest.raises(RuntimeError):
+        _confirm_write(target, REQUIRED_PRODUCTION_CONFIRMATION, "validation")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    with pytest.raises(RuntimeError):
+        _confirm_write(target, None, "production")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _prompt: REQUIRED_PRODUCTION_CONFIRMATION)
+    _confirm_write(target, None, "production")
+
+
+@pytest.mark.parametrize(
+    "argv", [["--target", "production"], ["--target", "production", "--dry-run"]]
+)
+def test_production_target_selection_and_dry_run_never_import(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
+    _set_valid_production_env(monkeypatch)
+    monkeypatch.setenv("DATABASE_URL", _VALID_PRODUCTION_URL)
+    monkeypatch.setattr("scripts.import_dataset._load_local_env", lambda: None)
+    called = False
+
+    def _fail_if_called(*args: object, **kwargs: object) -> dict[str, int]:
+        nonlocal called
+        called = True
+        raise AssertionError("production target selection must not import")
+
+    monkeypatch.setattr("scripts.import_dataset.import_to_database", _fail_if_called)
+    assert main(argv) == 0
+    assert called is False
+    output = capsys.readouterr().out
+    if "--dry-run" in argv:
+        assert '"database_writes": 0' in output
+
+
+def test_production_apply_without_confirmation_never_imports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_valid_production_env(monkeypatch)
+    monkeypatch.setenv("DATABASE_URL", _VALID_PRODUCTION_URL)
+    monkeypatch.setattr("scripts.import_dataset._load_local_env", lambda: None)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    called = False
+
+    def _fail_if_called(*args: object, **kwargs: object) -> dict[str, int]:
+        nonlocal called
+        called = True
+        raise AssertionError("missing production confirmation must block import")
+
+    monkeypatch.setattr("scripts.import_dataset.import_to_database", _fail_if_called)
+    assert main(["--target", "production", "--apply"]) == 1
+    assert called is False
 
 
 def test_correct_confirm_target_passes_cli_and_interactive(

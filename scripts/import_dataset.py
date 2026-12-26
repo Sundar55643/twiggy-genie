@@ -112,6 +112,36 @@ ALLOWED_VALIDATION_HOST = (
 ALLOWED_VALIDATION_PORT = 5432
 REQUIRED_TARGET_CONFIRMATION = f"{ALLOWED_NEON_BRANCH}/{ALLOWED_DATABASE_NAME}"
 
+ALLOWED_PRODUCTION_BRANCH = "production"
+ALLOWED_PRODUCTION_BRANCH_ID = "br-mute-block-bswqasfo"
+ALLOWED_PRODUCTION_HOST = (
+    "ep-ancient-lab-bsyh5dte.c-7.ap-southeast-1.aws.neon.tech"
+)
+REQUIRED_PRODUCTION_CONFIRMATION = (
+    f"{ALLOWED_PRODUCTION_BRANCH}/{ALLOWED_DATABASE_NAME}"
+)
+
+TARGET_PROFILES: dict[str, dict[str, Any]] = {
+    "validation": {
+        "branch": ALLOWED_NEON_BRANCH,
+        "branch_id": ALLOWED_NEON_BRANCH_ID,
+        "project_id": ALLOWED_NEON_PROJECT_ID,
+        "database": ALLOWED_DATABASE_NAME,
+        "hostname": ALLOWED_VALIDATION_HOST,
+        "port": ALLOWED_VALIDATION_PORT,
+        "confirmation": REQUIRED_TARGET_CONFIRMATION,
+    },
+    "production": {
+        "branch": ALLOWED_PRODUCTION_BRANCH,
+        "branch_id": ALLOWED_PRODUCTION_BRANCH_ID,
+        "project_id": ALLOWED_NEON_PROJECT_ID,
+        "database": ALLOWED_DATABASE_NAME,
+        "hostname": ALLOWED_PRODUCTION_HOST,
+        "port": ALLOWED_VALIDATION_PORT,
+        "confirmation": REQUIRED_PRODUCTION_CONFIRMATION,
+    },
+}
+
 # Strict query-parameter allowlist (never rely on a denylist).
 ALLOWED_QUERY_PARAMS: dict[str, frozenset[str]] = {
     "sslmode": frozenset({"require", "verify-ca", "verify-full"}),
@@ -874,12 +904,18 @@ def _load_local_env() -> None:
     load_dotenv(dotenv_path=env_path, override=False)
 
 
-def validate_target_safety(target: dict[str, Any]) -> list[str]:
+def validate_target_safety(
+    target: dict[str, Any], target_profile: str = "validation"
+) -> list[str]:
     """Fail-closed validation of Neon target metadata, URL overrides, and libpq env.
 
     Returns a list of human-readable failure reasons. An empty list means every
     mandatory check passed.
     """
+    if target_profile not in TARGET_PROFILES:
+        return [f"Unknown target profile {target_profile!r}."]
+    profile = TARGET_PROFILES[target_profile]
+    expected_branch = str(profile["branch"])
     reasons: list[str] = []
     env_markers: dict[str, str | None] = target.get("env_markers", {})
     branch_markers: dict[str, str | None] = target.get("branch_markers", {})
@@ -895,9 +931,14 @@ def validate_target_safety(target: dict[str, Any]) -> list[str]:
                 f"PostgreSQL/libpq environment override {key} is set; unset it before importing."
             )
 
-    # 1. Production markers anywhere across ALL env/branch variables must block.
+    # 1. Production-like markers block unless they exactly name the selected
+    # database branch. APP_ENV remains the local execution environment.
     for key, val in {**env_markers, **branch_markers}.items():
-        if val is not None and _PRODUCTION_MARKER_RE.search(val):
+        if (
+            val is not None
+            and not (key in BRANCH_MARKER_KEYS and val.lower() == expected_branch.lower())
+            and _PRODUCTION_MARKER_RE.search(val)
+        ):
             reasons.append(
                 f"Production/protected marker detected in {key}={val!r}."
             )
@@ -922,15 +963,15 @@ def validate_target_safety(target: dict[str, Any]) -> list[str]:
             f"Conflicting environment markers detected: {set_env_values}."
         )
 
-    # 3. NEON_BRANCH must be 'schema-validation' and not conflict with DB_BRANCH/PG_BRANCH.
+    # 3. NEON_BRANCH must match the selected profile; optional aliases must agree.
     neon_branch = branch_markers.get("NEON_BRANCH")
     if neon_branch is None:
         reasons.append(
-            f"NEON_BRANCH is missing; expected {ALLOWED_NEON_BRANCH!r}."
+            f"NEON_BRANCH is missing; expected {expected_branch!r}."
         )
-    elif neon_branch.lower() != ALLOWED_NEON_BRANCH:
+    elif neon_branch.lower() != expected_branch.lower():
         reasons.append(
-            f"NEON_BRANCH={neon_branch!r} is not allowed; expected {ALLOWED_NEON_BRANCH!r}."
+            f"NEON_BRANCH={neon_branch!r} is not allowed; expected {expected_branch!r}."
         )
 
     set_branch_values = {
@@ -946,11 +987,11 @@ def validate_target_safety(target: dict[str, Any]) -> list[str]:
     branch_id = target.get("branch_id")
     if not branch_id or branch_id == "missing":
         reasons.append(
-            f"NEON_BRANCH_ID is missing; expected {ALLOWED_NEON_BRANCH_ID!r}."
+        f"NEON_BRANCH_ID is missing; expected {profile['branch_id']!r}."
         )
-    elif branch_id != ALLOWED_NEON_BRANCH_ID:
+    elif branch_id != profile["branch_id"]:
         reasons.append(
-            f"NEON_BRANCH_ID={branch_id!r} does not match expected {ALLOWED_NEON_BRANCH_ID!r}."
+        f"NEON_BRANCH_ID={branch_id!r} does not match expected {profile['branch_id']!r}."
         )
 
     project_id = target.get("project_id")
@@ -958,55 +999,62 @@ def validate_target_safety(target: dict[str, Any]) -> list[str]:
         reasons.append(
             f"NEON_PROJECT_ID is missing; expected {ALLOWED_NEON_PROJECT_ID!r}."
         )
-    elif project_id != ALLOWED_NEON_PROJECT_ID:
+    elif project_id != profile["project_id"]:
         reasons.append(
-            f"NEON_PROJECT_ID={project_id!r} does not match expected {ALLOWED_NEON_PROJECT_ID!r}."
+        f"NEON_PROJECT_ID={project_id!r} does not match expected {profile['project_id']!r}."
         )
 
     # 5. Exact effective database name required.
     database = target.get("database")
-    if database != ALLOWED_DATABASE_NAME:
+    if database != profile["database"]:
         reasons.append(
-            f"Database name {database!r} is not allowed; expected {ALLOWED_DATABASE_NAME!r}."
+            f"Database name {database!r} is not allowed; expected {profile['database']!r}."
         )
 
     # 6. Exact effective port required (default 5432 when omitted).
     effective_port = target.get("effective_port")
-    if effective_port != ALLOWED_VALIDATION_PORT:
+    if effective_port != profile["port"]:
         reasons.append(
-            f"Effective port {effective_port!r} is not allowed; expected {ALLOWED_VALIDATION_PORT}."
+            f"Effective port {effective_port!r} is not allowed; expected {profile['port']}."
         )
 
-    # 7. Exact allowlisted effective validation hostname required.
+    # 7. Exact allowlisted effective hostname required.
     host = str(target.get("hostname") or target.get("host") or "")
-    if host.lower() != ALLOWED_VALIDATION_HOST:
+    if host.lower() != str(profile["hostname"]).lower():
         reasons.append(
-            f"Hostname {host!r} is not the allowlisted schema-validation endpoint "
-            f"({ALLOWED_VALIDATION_HOST!r}). Refusing import until the new endpoint is "
-            "independently verified."
+            f"Hostname {host!r} is not the allowlisted {target_profile} endpoint "
+            f"({profile['hostname']!r})."
         )
 
     return reasons
 
 
-def assert_safe_validation_target(target: dict[str, Any]) -> None:
+def assert_safe_validation_target(
+    target: dict[str, Any], target_profile: str = "validation"
+) -> None:
     """Raise TargetValidationError if any fail-closed safety check fails."""
-    reasons = validate_target_safety(target)
+    reasons = validate_target_safety(target, target_profile)
     if reasons:
         raise TargetValidationError(reasons)
 
 
-def validate_and_prepare_connection_url(raw_database_url: str) -> tuple[Any, dict[str, Any]]:
+def validate_and_prepare_connection_url(
+    raw_database_url: str, target_profile: str = "validation"
+) -> tuple[Any, dict[str, Any]]:
     """Single secure validation gate returning the exact SQLAlchemy URL to connect with."""
     sa_url, _ = parse_and_inspect_database_url(raw_database_url)
     target = describe_database_target(raw_database_url)
-    assert_safe_validation_target(target)
+    assert_safe_validation_target(target, target_profile)
     return sa_url, target
 
 
-def _confirm_write(target: dict[str, Any], confirm_target: str | None) -> None:
-    """Require explicit confirmation matching 'schema-validation/neondb'."""
-    expected = REQUIRED_TARGET_CONFIRMATION
+def _confirm_write(
+    target: dict[str, Any], confirm_target: str | None, target_profile: str = "validation"
+) -> None:
+    """Require explicit confirmation for the selected target profile."""
+    if target_profile not in TARGET_PROFILES:
+        raise RuntimeError(f"Unknown target profile {target_profile!r}.")
+    expected = str(TARGET_PROFILES[target_profile]["confirmation"])
 
     if confirm_target is not None:
         if confirm_target != expected:
@@ -1022,7 +1070,7 @@ def _confirm_write(target: dict[str, Any], confirm_target: str | None) -> None:
         )
 
     prompt = (
-        "About to UPSERT into the allowlisted validation database:\n"
+        f"About to UPSERT into the allowlisted {target_profile} database:\n"
         f"  Project ID       : {target['project_id']}\n"
         f"  Branch name      : {target['branch']}\n"
         f"  Branch ID        : {target['branch_id']}\n"
@@ -1038,7 +1086,11 @@ def _confirm_write(target: dict[str, Any], confirm_target: str | None) -> None:
         )
 
 
-def import_to_database(dataset: ValidatedDataset, raw_database_url: str) -> dict[str, int]:
+def import_to_database(
+    dataset: ValidatedDataset,
+    raw_database_url: str,
+    target_profile: str = "validation",
+) -> dict[str, int]:
     """Atomically upsert restaurants then dishes into PostgreSQL.
 
     Validates effective SQLAlchemy/psycopg connection arguments, query-param
@@ -1047,7 +1099,7 @@ def import_to_database(dataset: ValidatedDataset, raw_database_url: str) -> dict
     create_engine(). Uses parameterized SQL with ON CONFLICT (id) DO UPDATE.
     Never truncates tables or deletes existing rows.
     """
-    validated_url, _ = validate_and_prepare_connection_url(raw_database_url)
+    validated_url, _ = validate_and_prepare_connection_url(raw_database_url, target_profile)
 
     from sqlalchemy import Text, bindparam, create_engine, text
     from sqlalchemy.dialects.postgresql import ARRAY
@@ -1153,18 +1205,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to dataset directory containing restaurants.json, dishes.json, intents.json.",
     )
     parser.add_argument(
+        "--target",
+        choices=tuple(TARGET_PROFILES),
+        default="validation",
+        help="Database target profile (default: validation).",
+    )
+    parser.add_argument(
         "--confirm-target",
         type=str,
         default=None,
         help=(
-            f"Explicit confirmation matching {REQUIRED_TARGET_CONFIRMATION!r} "
-            "for non-interactive --apply."
+            "Explicit confirmation matching the selected target profile for "
+            "non-interactive --apply."
         ),
     )
     return parser
 
 
-def _build_dry_run_target_summary(raw_url: str, target: dict[str, Any] | None) -> dict[str, Any]:
+def _build_dry_run_target_summary(
+    raw_url: str,
+    target: dict[str, Any] | None,
+    target_profile: str = "validation",
+) -> dict[str, Any]:
     """Build redacted dry-run target summary with explicit safety warnings."""
     markers = collect_environment_metadata()
     env_markers = markers["env_markers"]
@@ -1176,14 +1238,16 @@ def _build_dry_run_target_summary(raw_url: str, target: dict[str, Any] | None) -
         if env_markers["APP_ENV"] is None:
             warnings.append(f"APP_ENV is missing (expected {ALLOWED_APP_ENV!r}).")
         if branch_markers["NEON_BRANCH"] is None:
-            warnings.append(f"NEON_BRANCH is missing (expected {ALLOWED_NEON_BRANCH!r}).")
+            warnings.append(
+                f"NEON_BRANCH is missing (expected {TARGET_PROFILES[target_profile]['branch']!r})."
+            )
         if not _clean_env_value(os.getenv("NEON_BRANCH_ID")):
             warnings.append(
-                f"NEON_BRANCH_ID is missing (expected {ALLOWED_NEON_BRANCH_ID!r})."
+                f"NEON_BRANCH_ID is missing (expected {TARGET_PROFILES[target_profile]['branch_id']!r})."
             )
         if not _clean_env_value(os.getenv("NEON_PROJECT_ID")):
             warnings.append(
-                f"NEON_PROJECT_ID is missing (expected {ALLOWED_NEON_PROJECT_ID!r})."
+                f"NEON_PROJECT_ID is missing (expected {TARGET_PROFILES[target_profile]['project_id']!r})."
             )
         warnings.append(
             "Environment metadata alone does not independently prove the actual database target."
@@ -1201,7 +1265,7 @@ def _build_dry_run_target_summary(raw_url: str, target: dict[str, Any] | None) -
             "warnings": warnings,
         }
 
-    issues = validate_target_safety(target)
+    issues = validate_target_safety(target, target_profile)
     warnings = list(issues)
     warnings.append(
         "Environment metadata alone does not independently prove the actual database target; "
@@ -1220,9 +1284,12 @@ def _build_dry_run_target_summary(raw_url: str, target: dict[str, Any] | None) -
         "branch_markers": target["branch_markers"],
         "pg_env_overrides": target["pg_env_overrides"],
         "query_param_keys": target["query_param_keys"],
-        "host_allowlisted": target["host_allowlisted"],
-        "port_allowlisted": target["port_allowlisted"],
-        "database_allowlisted": target["database_allowlisted"],
+        "host_allowlisted": target["hostname"].lower()
+        == str(TARGET_PROFILES[target_profile]["hostname"]).lower(),
+        "port_allowlisted": target["effective_port"]
+        == TARGET_PROFILES[target_profile]["port"],
+        "database_allowlisted": target["database"]
+        == TARGET_PROFILES[target_profile]["database"],
         "safety_check_passed": len(issues) == 0,
         "warnings": warnings,
     }
@@ -1262,7 +1329,7 @@ def main(argv: list[str] | None = None) -> int:
     if mode == "dry-run":
         restaurant_count = len(dataset.restaurants)
         dish_count = len(dataset.dishes)
-        target_summary = _build_dry_run_target_summary(raw_url, target)
+        target_summary = _build_dry_run_target_summary(raw_url, target, args.target)
         plan = {
             "mode": "dry-run",
             "database_writes": 0,
@@ -1316,7 +1383,7 @@ def main(argv: list[str] | None = None) -> int:
         SQLAlchemyError = RuntimeError
 
     try:
-        _, validated_target = validate_and_prepare_connection_url(raw_url)
+        _, validated_target = validate_and_prepare_connection_url(raw_url, args.target)
         print("TARGET DATABASE (redacted, passed fail-closed checks):")
         _print_report(
             {
@@ -1330,8 +1397,8 @@ def main(argv: list[str] | None = None) -> int:
                 "redacted_url": validated_target["redacted_url"],
             }
         )
-        _confirm_write(validated_target, args.confirm_target)
-        result = import_to_database(dataset, raw_url)
+        _confirm_write(validated_target, args.confirm_target, args.target)
+        result = import_to_database(dataset, raw_url, args.target)
     except SQLAlchemyError as exc:
         print(
             f"ERROR during database import: {type(exc).__name__} (transaction rolled back).",
