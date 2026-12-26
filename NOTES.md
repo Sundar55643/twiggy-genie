@@ -20,11 +20,12 @@ Diet values are `veg`, `jain`, `eggetarian`, and `nonveg`; dish `veg_type` value
 - **TASK 004C:** MCP bearer authentication, user resolution, request-scoped identity, and concurrent request isolation.
 - **TASK 004D:** `search_restaurants` and actual local HTTP `/mcp` integration against the Neon `schema-validation` branch.
 - **TASK 005A:** authenticated `get_menu` with a strict restaurant-ID input, parameterized single-restaurant menu query, shared diet/allergen filtering, safe typed output, and cross-user MCP tests. Closed menus remain browseable and report `is_open=false`.
+- **TASK 005B:** authenticated `add_to_cart` with strict dish/quantity input, conflict-safe cart creation, per-user `SELECT FOR UPDATE` cart locking, transactional mutations, exact quantity replacement and zero-quantity removal, current-profile cart revalidation, safe alternatives, price snapshot preservation, and cross-user MCP tests. Focused tests: 18 passed. Latest full suite: 240 passed, 1 skipped; Ruff passed and `git diff --check` found no whitespace errors. A dedicated concurrent PostgreSQL integration test has not been run; runtime concurrency verification is deferred until an isolated test PostgreSQL database is available. Fake-session tests do not prove PostgreSQL concurrency serialization.
 - **TASK 004E Phase 2A:** Python version selection, runtime/development dependency separation, config documentation, and ignore-rule preparation.
 
 The validation-branch search integration reported 120 restaurants and 3,000 dishes without modifying restaurant or dish records. Eight evaluator test users and eight API-token records created for integration remain on that branch. Separately, production structural verification completed before the dataset import. The production dataset import completed atomically with 120 restaurants and 3,000 dishes; intents were not imported. Independent read-only verification confirmed those totals, six cities, 111 open and 9 closed restaurants, and 875 dishes with empty allergen arrays. `schema.sql` was not rerun against production. No Vercel deployment has occurred.
 
-The focused `get_menu` test file completed in ordinary Windows PowerShell: **16 passed**. The complete project suite completed there: **222 passed, 1 skipped**. Ruff reported **All checks passed**, and `git diff --check` reported no whitespace errors. The Codex Windows test runner previously hung during asyncio socket-pair setup; this was not a failed test run.
+The focused `get_menu` test file completed: **16 passed**. After `add_to_cart`, its focused test file completed: **18 passed**, and the complete project suite completed: **240 passed, 1 skipped**. Ruff reported **All checks passed**, and `git diff --check` reported no whitespace errors. An initial sandboxed test attempt hung during local asyncio socket-pair setup; reruns with local socket setup permitted completed successfully. Runtime cart concurrency verification against PostgreSQL is deferred until an isolated test PostgreSQL database is available; the fake-session tests do not establish real PostgreSQL serialization.
 
 ## Schema handling
 
@@ -32,6 +33,6 @@ The focused `get_menu` test file completed in ordinary Windows PowerShell: **16 
 
 ## Remaining work
 
-- Six MCP tools beyond `search_restaurants` and `get_menu`, plus their shared commerce behavior.
+- Five MCP tools remain: `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`, plus their shared commerce behavior.
 - Frontend and official 40-intent evaluation.
 - Vercel deployment, live MCP endpoint verification, and evaluator acceptance; none has occurred.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from typing import Annotated
 
 from mcp.server.auth.middleware.auth_context import (
@@ -14,6 +15,7 @@ from mcp.server.auth.middleware.bearer_auth import (
     RequireAuthMiddleware,
 )
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field, StrictStr
 from sqlalchemy.exc import SQLAlchemyError
@@ -24,12 +26,15 @@ from starlette.types import Receive, Scope, Send
 
 from app.mcp_server.auth import DatabaseTokenVerifier, SessionFactoryProvider
 from app.schemas.restaurant_search import (
+    AddToCartInput,
+    AddToCartOutput,
     GetMenuInput,
     GetMenuOutput,
     SearchRestaurantsInput,
     SearchRestaurantsOutput,
 )
 from app.services.restaurant_search import SearchProfileMissingError
+from app.services.restaurant_search import add_to_cart as run_add_to_cart
 from app.services.restaurant_search import get_menu as run_get_menu
 from app.services.restaurant_search import search_restaurants as run_restaurant_search
 
@@ -146,6 +151,56 @@ def create_mcp_asgi_app(
             raise ToolError("Your user profile is unavailable. Please create a profile and try again.") from None
         except (SQLAlchemyError, RuntimeError, ValueError):
             raise ToolError("Menu lookup is temporarily unavailable. Please try again.") from None
+
+    @server.tool(
+        name="add_to_cart",
+        description=(
+            "Set a dish's quantity in the authenticated user's cart. Quantity 0 removes the dish; "
+            "positive quantities set the exact quantity from 1 to 50."
+        ),
+        structured_output=True,
+    )
+    async def add_to_cart(
+        dish_id: Annotated[StrictStr, Field(min_length=1, max_length=100)],
+        quantity: Annotated[int, Field(strict=True)],
+        context: Context,
+    ) -> AddToCartOutput:
+        """Set or remove a dish quantity using the authenticated user's cart."""
+        request_params = context.request_context.params or {}
+        raw_arguments = request_params.get("arguments")
+        if not isinstance(raw_arguments, Mapping) or set(raw_arguments) != {"dish_id", "quantity"}:
+            raise ToolError("Only dish_id and quantity are accepted. Please send those two fields only.")
+
+        access_token = get_access_token()
+        if access_token is None or access_token.subject is None:
+            raise ToolError("Authentication is required to update your cart. Please retry with your bearer token.")
+        try:
+            user_id = int(access_token.subject)
+            if user_id <= 0:
+                raise ValueError
+        except ValueError:
+            raise ToolError("The authenticated user context is invalid. Please obtain a fresh bearer token.") from None
+
+        cart_input = AddToCartInput(dish_id=dish_id, quantity=quantity)
+
+        def add_to_cart_in_worker() -> AddToCartOutput:
+            session_factory = session_factory_provider()
+            if session_factory is None:
+                raise RuntimeError("Database session factory is unavailable")
+            with session_factory() as session:
+                return run_add_to_cart(
+                    session,
+                    user_id=user_id,
+                    dish_id=cart_input.dish_id,
+                    quantity=cart_input.quantity,
+                )
+
+        try:
+            return await asyncio.to_thread(add_to_cart_in_worker)
+        except SearchProfileMissingError:
+            raise ToolError("Your user profile is unavailable. Please create a profile and try again.") from None
+        except (SQLAlchemyError, RuntimeError, ValueError):
+            raise ToolError("Cart update is temporarily unavailable. Please try again.") from None
 
     # Starlette builds middleware in reverse so requests run in this order:
     # AuthenticationMiddleware -> AuthContextMiddleware -> RequireAuthMiddleware -> MCP.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator
 
 
 class SearchRestaurantsInput(BaseModel):
@@ -78,6 +78,38 @@ class GetMenuOutput(BaseModel):
     constraints: list[str] = Field(default_factory=list)
 
 
+class AddToCartInput(BaseModel):
+    """Exact quantity-setting request accepted by add_to_cart."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dish_id: StrictStr = Field(min_length=1, max_length=100)
+    quantity: StrictInt
+
+    @field_validator("dish_id", mode="before")
+    @classmethod
+    def trim_dish_id(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class CartLineResult(BaseModel):
+    dish_id: str
+    name: str
+    base_name: str
+    quantity: int
+    unit_price: int
+    current_price: int
+    veg_type: Literal["veg", "egg", "nonveg"]
+    jain_friendly: bool
+    allergens: list[str]
+
+
+class CartSummary(BaseModel):
+    restaurant_id: str | None
+    items: list[CartLineResult]
+    total: int | None
+
+
 class SearchRestaurantResult(BaseModel):
     restaurant_id: str
     name: str
@@ -87,6 +119,14 @@ class SearchRestaurantResult(BaseModel):
     price_band: int
     is_open: bool
     matching_dishes: list[SearchDishResult] = Field(default_factory=list)
+
+
+class AddToCartOutput(BaseModel):
+    outcome: Literal["item_set", "item_removed", "item_already_absent", "rejected"]
+    message: str
+    cart: CartSummary | None
+    alternatives: list[SearchRestaurantResult] = Field(default_factory=list, max_length=3)
+    constraints: list[str] = Field(default_factory=list)
 
 
 class SearchRestaurantsOutput(BaseModel):

@@ -11,6 +11,9 @@ from sqlalchemy.orm import Session
 from app.domain.normalization import normalize_allergens, normalize_diet
 from app.repositories import restaurants as restaurant_repository
 from app.schemas.restaurant_search import (
+    AddToCartOutput,
+    CartLineResult,
+    CartSummary,
     GetMenuOutput,
     GetMenuRestaurantSummary,
     SearchDishResult,
@@ -24,6 +27,13 @@ MAX_ALTERNATIVES = 3
 
 class SearchProfileMissingError(LookupError):
     """The authenticated user no longer has a profile row."""
+
+
+class _CartRejected(Exception):
+    """Internal signal used to roll back cart creation before a rejection."""
+
+    def __init__(self, output: AddToCartOutput) -> None:
+        self.output = output
 
 
 def dish_exclusions(
@@ -337,3 +347,364 @@ def get_menu(
         dishes=eligible,
         constraints=sorted(exclusions),
     )
+
+
+def _safe_cart_lines(
+    rows: list[Mapping[str, Any]], diet: str, user_allergens: list[str]
+) -> tuple[list[Mapping[str, Any]], list[str]]:
+    safe: list[Mapping[str, Any]] = []
+    constraints: set[str] = set()
+    for row in rows:
+        allowed, reasons = dish_exclusions(diet, user_allergens, row)
+        if not bool(row["is_open"]):
+            constraints.add("restaurant_closed")
+            allowed = False
+        if int(row["unit_price"]) != int(row["current_price"]):
+            constraints.add("price_changed")
+            allowed = False
+        if allowed:
+            safe.append(row)
+        else:
+            constraints.update(reasons)
+    return safe, sorted(constraints)
+
+
+def _cart_summary(
+    rows: list[Mapping[str, Any]],
+    *,
+    constraints: list[str] | None = None,
+    empty_cart: bool = False,
+) -> CartSummary | None:
+    if not rows and not empty_cart:
+        return None
+    lines = [
+        CartLineResult(
+            dish_id=str(row["dish_id"]),
+            name=str(row["dish_name"]),
+            base_name=str(row["base_name"]),
+            quantity=int(row["quantity"]),
+            unit_price=int(row["unit_price"]),
+            current_price=int(row["current_price"]),
+            veg_type=row["veg_type"],
+            jain_friendly=bool(row["jain_friendly"]),
+            allergens=normalize_allergens(row["allergens"]),
+        )
+        for row in rows
+    ]
+    total = (
+        sum(int(row["current_price"]) * int(row["quantity"]) for row in rows)
+        if not constraints
+        else None
+    )
+    return CartSummary(
+        restaurant_id=str(rows[0]["restaurant_id"]) if rows else None,
+        items=lines,
+        total=0 if empty_cart and not rows else total,
+    )
+
+
+def _cart_alternatives(
+    session: Session,
+    *,
+    diet: str,
+    user_allergens: list[str],
+    city: str,
+    exclude_restaurant_id: str | None = None,
+) -> list[SearchRestaurantResult]:
+    rows = restaurant_repository.list_dish_candidates(session, city=None)
+    safe_rows, _ = _safe_rows(rows, diet, user_allergens)
+    safe_rows = [
+        row
+        for row in safe_rows
+        if bool(row["is_open"])
+        and str(row["restaurant_id"]) != exclude_restaurant_id
+    ]
+    safe_rows.sort(
+        key=lambda row: (
+            str(row["city"]).casefold() != city.casefold() if city else False,
+            -_as_float(row["restaurant_rating"]),
+            str(row["name"]).casefold(),
+            str(row["restaurant_id"]),
+            str(row["dish_name"]).casefold(),
+            str(row["dish_id"]),
+        )
+    )
+    alternatives: list[SearchRestaurantResult] = []
+    seen_dishes: set[str] = set()
+    for row in safe_rows:
+        dish_id = str(row["dish_id"])
+        if dish_id in seen_dishes:
+            continue
+        seen_dishes.add(dish_id)
+        alternatives.append(_restaurant_result(row, [_dish_result(row)]))
+        if len(alternatives) == MAX_ALTERNATIVES:
+            break
+    return alternatives
+
+
+def _rejection(
+    *,
+    message: str,
+    constraints: list[str],
+    cart_rows: list[Mapping[str, Any]],
+    alternatives: list[SearchRestaurantResult] | None = None,
+) -> AddToCartOutput:
+    return AddToCartOutput(
+        outcome="rejected",
+        message=message,
+        cart=_cart_summary(cart_rows, constraints=constraints),
+        alternatives=alternatives or [],
+        constraints=constraints,
+    )
+
+
+def add_to_cart(
+    session: Session,
+    *,
+    user_id: int,
+    dish_id: str,
+    quantity: int,
+) -> AddToCartOutput:
+    """Set one item quantity atomically under the authenticated user's cart lock."""
+    if isinstance(quantity, bool) or not isinstance(quantity, int):
+        return _rejection(
+            message="Quantity must be a whole number from 0 to 50. Please enter a valid quantity.",
+            constraints=["quantity_invalid"],
+            cart_rows=[],
+        )
+    if quantity < 0 or quantity > 50:
+        return _rejection(
+            message="Quantity must be from 0 to 50. Please enter a valid quantity.",
+            constraints=["quantity_out_of_range"],
+            cart_rows=[],
+        )
+
+    if quantity == 0:
+        with session.begin():
+            cart = restaurant_repository.lock_cart(session, user_id, create=False)
+            if cart is None:
+                return AddToCartOutput(
+                    outcome="item_already_absent",
+                    message="That item is not in your cart, so nothing changed.",
+                    cart=None,
+                )
+            removed = restaurant_repository.remove_cart_item(
+                session,
+                user_id=user_id,
+                dish_id=dish_id,
+            )
+            rows = restaurant_repository.get_current_cart_items(session, user_id)
+            if removed:
+                restaurant_id = str(rows[0]["restaurant_id"]) if rows else None
+                restaurant_repository.set_cart_restaurant_and_bump_version(
+                    session,
+                    user_id=user_id,
+                    restaurant_id=restaurant_id,
+                )
+            if not removed:
+                profile = restaurant_repository.get_cart_profile_for_update(session, user_id)
+                if profile is None:
+                    return AddToCartOutput(
+                        outcome="item_already_absent",
+                        message="That item is not in your cart, so nothing changed.",
+                        cart=None,
+                        constraints=["profile_unavailable"] if rows else [],
+                    )
+                diet = normalize_diet(profile["diet"])
+                user_allergens = normalize_allergens(profile["allergens"])
+                safe_rows, constraints = _safe_cart_lines(rows, diet, user_allergens)
+                return AddToCartOutput(
+                    outcome="item_already_absent",
+                    message="That item is not in your cart, so nothing changed.",
+                    cart=_cart_summary(safe_rows, constraints=constraints),
+                    constraints=constraints,
+                )
+
+            profile = restaurant_repository.get_cart_profile_for_update(session, user_id)
+            if profile is None:
+                return AddToCartOutput(
+                    outcome="item_removed",
+                    message="The item was removed. Your remaining cart could not be validated; please review it.",
+                    cart=None,
+                    constraints=["profile_unavailable"] if rows else [],
+                )
+            diet = normalize_diet(profile["diet"])
+            user_allergens = normalize_allergens(profile["allergens"])
+            safe_rows, constraints = _safe_cart_lines(rows, diet, user_allergens)
+            cart_summary = _cart_summary(
+                safe_rows,
+                constraints=constraints,
+                empty_cart=not rows,
+            )
+            message = "The item was removed from your cart."
+            if constraints:
+                message += " Some remaining items need review and are omitted from this summary."
+                if "price_changed" in constraints:
+                    message += (
+                        " One or more remaining items has a changed price; set its quantity "
+                        "to 0, then add it again to accept the current price."
+                    )
+            return AddToCartOutput(
+                outcome="item_removed",
+                message=message,
+                cart=cart_summary,
+                alternatives=_cart_alternatives(
+                    session,
+                    diet=diet,
+                    user_allergens=user_allergens,
+                    city=str(profile["city"] or "").strip(),
+                )
+                if constraints
+                else [],
+                constraints=constraints,
+            )
+
+    try:
+        with session.begin():
+            profile = restaurant_repository.get_cart_profile_for_update(session, user_id)
+            if profile is None:
+                return AddToCartOutput(
+                    outcome="rejected",
+                    message="Your user profile is unavailable. Please create a profile and try again.",
+                    cart=None,
+                    constraints=["profile_unavailable"],
+                )
+            diet = normalize_diet(profile["diet"])
+            user_allergens = normalize_allergens(profile["allergens"])
+            city = str(profile["city"] or "").strip()
+
+            cart = restaurant_repository.lock_cart(session, user_id, create=True)
+            if cart is None:
+                raise RuntimeError("Cart lock failed")
+            cart_rows = restaurant_repository.get_current_cart_items(session, user_id)
+            safe_cart_rows, cart_constraints = _safe_cart_lines(
+                cart_rows,
+                diet,
+                user_allergens,
+            )
+            target = restaurant_repository.get_current_dish(session, dish_id)
+            if target is None:
+                raise _CartRejected(
+                    _rejection(
+                        message="That dish is unavailable. Check the dish ID and try again.",
+                        constraints=["dish_unavailable"],
+                        cart_rows=safe_cart_rows,
+                    )
+                )
+
+            if cart_constraints:
+                message = "Your current cart needs review before another item can be added."
+                if "price_changed" in cart_constraints:
+                    message += (
+                        " One or more items has a changed price; set its quantity to 0, "
+                        "then add it again to accept the current price."
+                    )
+                alternatives = (
+                    _cart_alternatives(
+                        session,
+                        diet=diet,
+                        user_allergens=user_allergens,
+                        city=city,
+                    )
+                    if any(
+                        item.startswith(("diet:", "allergens:"))
+                        or item == "restaurant_closed"
+                        for item in cart_constraints
+                    )
+                    else []
+                )
+                raise _CartRejected(
+                    _rejection(
+                        message=message,
+                        constraints=cart_constraints,
+                        cart_rows=safe_cart_rows,
+                        alternatives=alternatives,
+                    )
+                )
+
+            allowed, target_reasons = dish_exclusions(diet, user_allergens, target)
+            if not bool(target["is_open"]):
+                raise _CartRejected(
+                    _rejection(
+                        message="This restaurant is closed, so its dishes cannot be added. Choose an open restaurant.",
+                        constraints=["restaurant_closed"],
+                        cart_rows=safe_cart_rows,
+                        alternatives=_cart_alternatives(
+                            session,
+                            diet=diet,
+                            user_allergens=user_allergens,
+                            city=city,
+                            exclude_restaurant_id=str(target["restaurant_id"]),
+                        ),
+                    )
+                )
+            if not allowed:
+                raise _CartRejected(
+                    _rejection(
+                        message="That dish does not match your diet or allergen profile. Choose one of the eligible alternatives.",
+                        constraints=target_reasons,
+                        cart_rows=safe_cart_rows,
+                        alternatives=_cart_alternatives(
+                            session,
+                            diet=diet,
+                            user_allergens=user_allergens,
+                            city=city,
+                            exclude_restaurant_id=str(target["restaurant_id"]),
+                        ),
+                    )
+                )
+
+            current_restaurant_id = cart["restaurant_id"]
+            target_restaurant_id = str(target["restaurant_id"])
+            if current_restaurant_id is not None and current_restaurant_id != target_restaurant_id:
+                raise _CartRejected(
+                    _rejection(
+                        message="Your cart already contains items from another restaurant. Remove those items before choosing a different restaurant.",
+                        constraints=["different_restaurant"],
+                        cart_rows=safe_cart_rows,
+                    )
+                )
+
+            existing_line = next(
+                (row for row in cart_rows if str(row["dish_id"]) == dish_id),
+                None,
+            )
+            if existing_line is not None and int(existing_line["quantity"]) == quantity:
+                return AddToCartOutput(
+                    outcome="item_set",
+                    message="That item already has the requested quantity; your cart was unchanged.",
+                    cart=_cart_summary(safe_cart_rows),
+                )
+
+            restaurant_repository.set_cart_restaurant_and_bump_version(
+                session,
+                user_id=user_id,
+                restaurant_id=target_restaurant_id,
+            )
+            restaurant_repository.set_cart_item_quantity(
+                session,
+                user_id=user_id,
+                restaurant_id=target_restaurant_id,
+                dish_id=dish_id,
+                quantity=quantity,
+                unit_price=(
+                    int(existing_line["unit_price"])
+                    if existing_line is not None
+                    else int(target["current_price"])
+                ),
+            )
+            updated_rows = restaurant_repository.get_current_cart_items(session, user_id)
+            valid_rows, updated_constraints = _safe_cart_lines(
+                updated_rows,
+                diet,
+                user_allergens,
+            )
+            if updated_constraints:
+                raise RuntimeError("Cart validation failed after mutation")
+            return AddToCartOutput(
+                outcome="item_set",
+                message="The requested quantity was set in your cart.",
+                cart=_cart_summary(valid_rows),
+            )
+    except _CartRejected as exc:
+        return exc.output

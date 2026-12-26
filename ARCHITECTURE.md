@@ -9,6 +9,7 @@
 - **MCP transport:** `app/mcp_server/server.py` serves stateless Streamable HTTP at the exact public path `/mcp`.
 - **Restaurant search:** the MCP tool uses Pydantic input/output schemas, a shared restaurant-search service, and a restaurant repository. Queries use SQLAlchemy parameters and apply the authenticated user's profile restrictions. Restaurant descriptions and opening-hours text are excluded from results.
 - **Menu lookup:** the authenticated `get_menu` MCP tool accepts one restaurant ID, reads the caller identity from the request-scoped bearer auth context, and applies the shared diet/allergen predicate to that restaurant's dishes. Its parameterized repository query omits description and opening-hours columns; closed restaurants remain browseable and are marked closed.
+- **Cart mutation:** the authenticated `add_to_cart` MCP tool derives ownership from the request-scoped bearer token, creates carts conflict-safely, and locks the caller's cart row with `SELECT FOR UPDATE` inside the mutation transaction. It revalidates current cart lines and the target dish against the latest profile. Quantities are set exactly or removed at zero; unit-price snapshots are preserved on quantity updates, and unsafe or stale lines block positive mutations. Outputs omit excluded dish details and sensitive restaurant text.
 - **Dataset tooling:** `scripts/import_dataset.py` validates the canonical JSON dataset and provides guarded validation, dry-run, and import modes.
 - **Schema:** `schema.sql` defines the canonical fresh-database schema with 11 tables. It is not an incremental migration and is not safe to execute against an existing populated database.
 
@@ -18,11 +19,11 @@ The local `/mcp` endpoint was exercised with the official MCP Streamable HTTP cl
 
 That integration verifies application behavior against the validation database. Separately, production structural verification completed before the dataset import. The import completed atomically with 120 restaurants and 3,000 dishes; intents were not imported. Independent read-only checks confirmed 6 cities, 111 open and 9 closed restaurants, and 875 dishes with empty allergen arrays. `schema.sql` was not rerun against production. These checks do not establish deployment readiness.
 
-The focused `get_menu` test file completed with 16 passed, and the full suite completed with 222 passed and 1 skipped in ordinary Windows PowerShell. Ruff reported **All checks passed**; `git diff --check` reported no whitespace errors. The Codex Windows runner previously hung during asyncio socket-pair setup; this was not a failed test run.
+The focused `get_menu` test file completed with 16 passed. After `add_to_cart`, the focused cart test file completed with 18 passed and the full suite completed with 240 passed and 1 skipped. Ruff reported **All checks passed**; `git diff --check` reported no whitespace errors. An initial sandboxed attempt hung during local asyncio socket-pair setup; the focused and full test runs completed when local socket setup was permitted. The cart code uses conflict-safe creation, cart-row `SELECT FOR UPDATE`, and transactional mutations, but no dedicated concurrent PostgreSQL integration test has been run. Runtime concurrency verification is deferred until an isolated test PostgreSQL database is available; fake-session tests do not prove real PostgreSQL concurrency serialization.
 
 ## Planned
 
-- Six remaining MCP tools: cart operations, preview, confirmation, order placement, tracking, and cancellation as specified by `SPEC.md`.
+- Five remaining MCP tools: `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order` as specified by `SPEC.md`.
 - Shared commerce services and persistent agent behavior for the remaining flows.
 - Frontend and official 40-intent evaluation.
 - Vercel deployment, live MCP endpoint verification, and evaluator acceptance. None has occurred.

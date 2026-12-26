@@ -105,6 +105,116 @@ _GET_RESTAURANT_MENU = text(
     """
 )
 
+_GET_CART_PROFILE_FOR_UPDATE = text(
+    """
+    SELECT id, diet, allergens, city
+    FROM users
+    WHERE id = :user_id
+    FOR SHARE
+    """
+)
+
+_CREATE_CART = text(
+    """
+    INSERT INTO carts (user_id)
+    VALUES (:user_id)
+    ON CONFLICT (user_id) DO NOTHING
+    """
+)
+
+_LOCK_CART = text(
+    """
+    SELECT user_id, restaurant_id, version
+    FROM carts
+    WHERE user_id = :user_id
+    FOR UPDATE
+    """
+)
+
+_CURRENT_CART_ITEMS = text(
+    """
+    SELECT
+        ci.dish_id,
+        ci.restaurant_id,
+        ci.quantity,
+        ci.unit_price,
+        d.name AS dish_name,
+        d.base_name,
+        d.veg_type,
+        d.jain_friendly,
+        d.allergens,
+        d.price AS current_price,
+        d.rating AS dish_rating,
+        d.spice_level,
+        d.prep_minutes,
+        r.id AS current_restaurant_id,
+        r.name AS restaurant_name,
+        r.city,
+        r.cuisine,
+        r.rating AS restaurant_rating,
+        r.price_band,
+        r.is_open
+    FROM cart_items AS ci
+    JOIN dishes AS d ON d.id = ci.dish_id AND d.restaurant_id = ci.restaurant_id
+    JOIN restaurants AS r ON r.id = ci.restaurant_id
+    WHERE ci.user_id = :user_id
+    ORDER BY ci.dish_id
+    FOR UPDATE OF ci, d, r
+    """
+)
+
+_GET_CURRENT_DISH = text(
+    """
+    SELECT
+        d.id AS dish_id,
+        d.restaurant_id,
+        d.name AS dish_name,
+        d.base_name,
+        d.veg_type,
+        d.jain_friendly,
+        d.allergens,
+        d.price AS current_price,
+        d.rating AS dish_rating,
+        d.spice_level,
+        d.prep_minutes,
+        r.name AS restaurant_name,
+        r.city,
+        r.cuisine,
+        r.rating AS restaurant_rating,
+        r.price_band,
+        r.is_open
+    FROM dishes AS d
+    JOIN restaurants AS r ON r.id = d.restaurant_id
+    WHERE d.id = :dish_id
+    FOR SHARE OF d, r
+    """
+)
+
+_SET_CART_RESTAURANT_AND_BUMP_VERSION = text(
+    """
+    UPDATE carts
+    SET restaurant_id = :restaurant_id,
+        version = version + 1
+    WHERE user_id = :user_id
+    """
+)
+
+_SET_CART_ITEM_QUANTITY = text(
+    """
+    INSERT INTO cart_items (user_id, restaurant_id, dish_id, quantity, unit_price)
+    VALUES (:user_id, :restaurant_id, :dish_id, :quantity, :unit_price)
+    ON CONFLICT (user_id, dish_id)
+    DO UPDATE SET quantity = EXCLUDED.quantity
+    """
+)
+
+_REMOVE_CART_ITEM = text(
+    """
+    DELETE FROM cart_items
+    WHERE user_id = :user_id AND dish_id = :dish_id
+    """
+)
+
 
 def get_search_profile(session: Session, user_id: int) -> Mapping[str, Any] | None:
     """Fetch only the authenticated user's search preferences."""
@@ -173,3 +283,72 @@ def get_restaurant_menu(
         .mappings()
         .all()
     )
+
+
+def get_cart_profile_for_update(session: Session, user_id: int) -> Mapping[str, Any] | None:
+    """Read and hold the user's current safety profile through the transaction."""
+    return (
+        session.execute(_GET_CART_PROFILE_FOR_UPDATE, {"user_id": user_id})
+        .mappings()
+        .one_or_none()
+    )
+
+
+def lock_cart(session: Session, user_id: int, *, create: bool) -> Mapping[str, Any] | None:
+    """Optionally create, then lock the caller's singleton cart row."""
+    if create:
+        session.execute(_CREATE_CART, {"user_id": user_id})
+    return session.execute(_LOCK_CART, {"user_id": user_id}).mappings().one_or_none()
+
+
+def get_current_cart_items(session: Session, user_id: int) -> list[Mapping[str, Any]]:
+    """Read current cart lines and current dish/restaurant facts under row locks."""
+    return list(
+        session.execute(_CURRENT_CART_ITEMS, {"user_id": user_id})
+        .mappings()
+        .all()
+    )
+
+
+def get_current_dish(session: Session, dish_id: str) -> Mapping[str, Any] | None:
+    """Read current dish and restaurant facts without untrusted description fields."""
+    return (
+        session.execute(_GET_CURRENT_DISH, {"dish_id": dish_id})
+        .mappings()
+        .one_or_none()
+    )
+
+
+def set_cart_restaurant_and_bump_version(
+    session: Session, *, user_id: int, restaurant_id: str | None
+) -> None:
+    session.execute(
+        _SET_CART_RESTAURANT_AND_BUMP_VERSION,
+        {"user_id": user_id, "restaurant_id": restaurant_id},
+    )
+
+
+def set_cart_item_quantity(
+    session: Session,
+    *,
+    user_id: int,
+    restaurant_id: str,
+    dish_id: str,
+    quantity: int,
+    unit_price: int,
+) -> None:
+    session.execute(
+        _SET_CART_ITEM_QUANTITY,
+        {
+            "user_id": user_id,
+            "restaurant_id": restaurant_id,
+            "dish_id": dish_id,
+            "quantity": quantity,
+            "unit_price": unit_price,
+        },
+    )
+
+
+def remove_cart_item(session: Session, *, user_id: int, dish_id: str) -> bool:
+    result = session.execute(_REMOVE_CART_ITEM, {"user_id": user_id, "dish_id": dish_id})
+    return result.rowcount > 0
