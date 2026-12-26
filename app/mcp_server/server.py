@@ -1,0 +1,119 @@
+"""Official MCP Streamable HTTP app with database-backed bearer auth."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Annotated
+
+from mcp.server.auth.middleware.auth_context import (
+    AuthContextMiddleware,
+    get_access_token,
+)
+from mcp.server.auth.middleware.bearer_auth import (
+    BearerAuthBackend,
+    RequireAuthMiddleware,
+)
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import Field
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.authentication import AuthenticationMiddleware
+from starlette.types import Receive, Scope, Send
+
+from app.mcp_server.auth import DatabaseTokenVerifier, SessionFactoryProvider
+from app.schemas.restaurant_search import (
+    SearchRestaurantsInput,
+    SearchRestaurantsOutput,
+)
+from app.services.restaurant_search import SearchProfileMissingError
+from app.services.restaurant_search import search_restaurants as run_restaurant_search
+
+
+class _MCPPathAuthRouter:
+    """Apply bearer middleware only to the exact public MCP route."""
+
+    def __init__(self, authenticated_app: Starlette, unauthenticated_app: Starlette) -> None:
+        self.authenticated_app = authenticated_app
+        self.unauthenticated_app = unauthenticated_app
+        self.router = authenticated_app.router
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope.get("path") == "/mcp":
+            await self.authenticated_app(scope, receive, send)
+            return
+        await self.unauthenticated_app(scope, receive, send)
+
+
+def create_mcp_asgi_app(
+    session_factory_provider: SessionFactoryProvider,
+    *,
+    server: MCPServer | None = None,
+) -> _MCPPathAuthRouter:
+    """Build the stateless MCP transport and wrap it in ordered auth middleware."""
+    verifier = DatabaseTokenVerifier(session_factory_provider)
+    server = server or MCPServer(name="twiggy-genie", version="0.1.0")
+    streamable_app = server.streamable_http_app(
+        streamable_http_path="/mcp",
+        stateless_http=True,
+    )
+
+    @server.tool(
+        name="search_restaurants",
+        description=(
+            "Find restaurants in the authenticated user's city. Optionally match a dish name; "
+            "returned dishes satisfy the user's diet and allergen profile. Closed restaurants "
+            "are identified with is_open=false and are not represented as orderable."
+        ),
+        structured_output=True,
+    )
+    async def search_restaurants(
+        dish_name: Annotated[str | None, Field(max_length=100)] = None,
+    ) -> SearchRestaurantsOutput:
+        """Search safe restaurants using only the authenticated user's profile."""
+        access_token = get_access_token()
+        if access_token is None or access_token.subject is None:
+            raise ToolError("Authentication is required to search restaurants. Please retry with your bearer token.")
+        try:
+            user_id = int(access_token.subject)
+            if user_id <= 0:
+                raise ValueError
+        except ValueError:
+            raise ToolError("The authenticated user context is invalid. Please obtain a fresh bearer token.") from None
+
+        search_input = SearchRestaurantsInput(dish_name=dish_name)
+
+        def search_in_worker() -> SearchRestaurantsOutput:
+            session_factory = session_factory_provider()
+            if session_factory is None:
+                raise RuntimeError("Database session factory is unavailable")
+            with session_factory() as session:
+                return run_restaurant_search(
+                    session,
+                    user_id=user_id,
+                    dish_name=search_input.dish_name,
+                )
+
+        try:
+            return await asyncio.to_thread(search_in_worker)
+        except SearchProfileMissingError:
+            raise ToolError("Your user profile is unavailable. Please create a profile and try again.") from None
+        except (SQLAlchemyError, RuntimeError, ValueError):
+            raise ToolError("Restaurant search is temporarily unavailable. Please try again.") from None
+
+    # Starlette builds middleware in reverse so requests run in this order:
+    # AuthenticationMiddleware -> AuthContextMiddleware -> RequireAuthMiddleware -> MCP.
+    authenticated_app = Starlette(
+        routes=streamable_app.routes,
+        middleware=[
+            Middleware(
+                AuthenticationMiddleware,
+                backend=BearerAuthBackend(verifier),
+            ),
+            Middleware(AuthContextMiddleware),
+            Middleware(RequireAuthMiddleware, required_scopes=[]),
+        ],
+        lifespan=streamable_app.router.lifespan_context,
+    )
+    return _MCPPathAuthRouter(authenticated_app, streamable_app)
