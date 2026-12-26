@@ -19,19 +19,19 @@ Diet values are `veg`, `jain`, `eggetarian`, and `nonveg`; dish `veg_type` value
 - **TASK 004B:** `POST /api/eval/token`, profile validation, fresh evaluator users, and hash-only bearer-token storage.
 - **TASK 004C:** MCP bearer authentication, user resolution, request-scoped identity, and concurrent request isolation.
 - **TASK 004D:** `search_restaurants` and actual local HTTP `/mcp` integration against the Neon `schema-validation` branch.
+- **TASK 005A:** authenticated `get_menu` with a strict restaurant-ID input, parameterized single-restaurant menu query, shared diet/allergen filtering, safe typed output, and cross-user MCP tests. Closed menus remain browseable and report `is_open=false`.
 - **TASK 004E Phase 2A:** Python version selection, runtime/development dependency separation, config documentation, and ignore-rule preparation.
 
-The actual validation-branch search integration reported 120 restaurants and 3,000 dishes. It did not modify restaurant or dish records. Eight evaluator test users and eight API-token records created for integration remain on that branch. No production database has been verified and no Vercel deployment has occurred.
+The validation-branch search integration reported 120 restaurants and 3,000 dishes without modifying restaurant or dish records. Eight evaluator test users and eight API-token records created for integration remain on that branch. Separately, production structural verification completed before the dataset import. The production dataset import completed atomically with 120 restaurants and 3,000 dishes; intents were not imported. Independent read-only verification confirmed those totals, six cities, 111 open and 9 closed restaurants, and 875 dishes with empty allergen arrays. `schema.sql` was not rerun against production. No Vercel deployment has occurred.
 
-Latest full pytest outcome reported by the user from ordinary PowerShell: **183 passed, 1 skipped**. Ruff passed. The skipped test is the optional importer database integration test. Pytest async tests hung in the Codex Windows execution environment during local socketpair/event-loop initialization; the full suite succeeded when run directly from ordinary PowerShell.
+The focused `get_menu` test file completed in ordinary Windows PowerShell: **16 passed**. The complete project suite completed there: **222 passed, 1 skipped**. Ruff reported **All checks passed**, and `git diff --check` reported no whitespace errors. The Codex Windows test runner previously hung during asyncio socket-pair setup; this was not a failed test run.
 
 ## Schema handling
 
-`schema.sql` is the canonical fresh-database schema, not an incremental migration. It is not safe to execute against an existing populated database. Previous temporary-schema testing succeeded, but exact parity between that tested revision and the current file is not established. The validation branch's application integration does not prove every DDL constraint or trigger was executed from the exact current file. Production schema execution remains unverified.
+`schema.sql` is the canonical fresh-database schema, not an incremental migration. It is not safe to execute against an existing populated database. Previous temporary-schema testing succeeded, but exact parity between that tested revision and the current file is not established. Production structural verification completed before the dataset import; `schema.sql` was not rerun against production.
 
 ## Remaining work
 
-- Seven MCP tools beyond `search_restaurants` and their shared commerce behavior.
+- Six MCP tools beyond `search_restaurants` and `get_menu`, plus their shared commerce behavior.
 - Frontend and official 40-intent evaluation.
-- Independent production database/schema readiness verification.
-- Vercel deployment preparation and deployment; nothing has been deployed.
+- Vercel deployment, live MCP endpoint verification, and evaluator acceptance; none has occurred.

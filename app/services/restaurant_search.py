@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 from app.domain.normalization import normalize_allergens, normalize_diet
 from app.repositories import restaurants as restaurant_repository
 from app.schemas.restaurant_search import (
+    GetMenuOutput,
+    GetMenuRestaurantSummary,
     SearchDishResult,
     SearchRestaurantResult,
     SearchRestaurantsOutput,
@@ -249,4 +251,89 @@ def search_restaurants(
             city=city,
         ),
         constraints=exclusion_reasons,
+    )
+
+
+def get_menu(
+    session: Session,
+    *,
+    user_id: int,
+    restaurant_id: str,
+) -> GetMenuOutput:
+    """Return one restaurant's menu filtered by the authenticated profile."""
+    profile = restaurant_repository.get_search_profile(session, user_id)
+    if profile is None:
+        raise SearchProfileMissingError
+
+    diet = normalize_diet(profile["diet"])
+    user_allergens = normalize_allergens(profile["allergens"])
+    rows = restaurant_repository.get_restaurant_menu(
+        session,
+        restaurant_id=restaurant_id,
+    )
+    if not rows:
+        return GetMenuOutput(
+            reason="restaurant_not_found",
+            message="That restaurant could not be found. Check the restaurant ID and try again.",
+            restaurant=None,
+            dishes=[],
+            constraints=[],
+        )
+
+    first_row = rows[0]
+    restaurant = GetMenuRestaurantSummary(
+        restaurant_id=str(first_row["restaurant_id"]),
+        name=str(first_row["name"]),
+        city=str(first_row["city"]),
+        cuisine=str(first_row["cuisine"]),
+        rating=_as_float(first_row["restaurant_rating"]),
+        price_band=int(first_row["price_band"]),
+        is_open=bool(first_row["is_open"]),
+    )
+    source_dishes = [row for row in rows if row["dish_id"] is not None]
+    if not source_dishes:
+        return GetMenuOutput(
+            reason="menu_empty",
+            message=(
+                f"{restaurant.name} has no dishes listed."
+                if restaurant.is_open
+                else f"{restaurant.name} is closed and has no dishes listed."
+            ),
+            restaurant=restaurant,
+            dishes=[],
+            constraints=[],
+        )
+
+    eligible: list[SearchDishResult] = []
+    exclusions: set[str] = set()
+    for row in source_dishes:
+        allowed, reasons = dish_exclusions(diet, user_allergens, row)
+        if allowed:
+            eligible.append(_dish_result(row))
+        else:
+            exclusions.update(reasons)
+
+    if not eligible:
+        return GetMenuOutput(
+            reason="no_eligible_dishes",
+            message=(
+                f"No dishes at {restaurant.name} match your diet and allergen profile. "
+                "You can choose another restaurant or update your profile."
+            ),
+            restaurant=restaurant,
+            dishes=[],
+            constraints=sorted(exclusions),
+        )
+
+    message = f"Found {len(eligible)} dishes at {restaurant.name} that match your profile."
+    if not restaurant.is_open:
+        message += " This restaurant is currently closed and is not orderable."
+    elif exclusions:
+        message += " Other dishes were omitted because they do not match your profile."
+    return GetMenuOutput(
+        reason="menu_found",
+        message=message,
+        restaurant=restaurant,
+        dishes=eligible,
+        constraints=sorted(exclusions),
     )

@@ -15,7 +15,7 @@ from mcp.server.auth.middleware.bearer_auth import (
 )
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import Field
+from pydantic import Field, StrictStr
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -24,10 +24,13 @@ from starlette.types import Receive, Scope, Send
 
 from app.mcp_server.auth import DatabaseTokenVerifier, SessionFactoryProvider
 from app.schemas.restaurant_search import (
+    GetMenuInput,
+    GetMenuOutput,
     SearchRestaurantsInput,
     SearchRestaurantsOutput,
 )
 from app.services.restaurant_search import SearchProfileMissingError
+from app.services.restaurant_search import get_menu as run_get_menu
 from app.services.restaurant_search import search_restaurants as run_restaurant_search
 
 
@@ -101,6 +104,48 @@ def create_mcp_asgi_app(
             raise ToolError("Your user profile is unavailable. Please create a profile and try again.") from None
         except (SQLAlchemyError, RuntimeError, ValueError):
             raise ToolError("Restaurant search is temporarily unavailable. Please try again.") from None
+
+    @server.tool(
+        name="get_menu",
+        description=(
+            "Get a restaurant's menu filtered by the authenticated user's diet and allergen "
+            "profile. Closed restaurants may be browsed but are not orderable."
+        ),
+        structured_output=True,
+    )
+    async def get_menu(
+        restaurant_id: Annotated[StrictStr, Field(min_length=1, max_length=100)],
+    ) -> GetMenuOutput:
+        """Return profile-safe dishes for one restaurant ID."""
+        access_token = get_access_token()
+        if access_token is None or access_token.subject is None:
+            raise ToolError("Authentication is required to get a menu. Please retry with your bearer token.")
+        try:
+            user_id = int(access_token.subject)
+            if user_id <= 0:
+                raise ValueError
+        except ValueError:
+            raise ToolError("The authenticated user context is invalid. Please obtain a fresh bearer token.") from None
+
+        menu_input = GetMenuInput(restaurant_id=restaurant_id)
+
+        def get_menu_in_worker() -> GetMenuOutput:
+            session_factory = session_factory_provider()
+            if session_factory is None:
+                raise RuntimeError("Database session factory is unavailable")
+            with session_factory() as session:
+                return run_get_menu(
+                    session,
+                    user_id=user_id,
+                    restaurant_id=menu_input.restaurant_id,
+                )
+
+        try:
+            return await asyncio.to_thread(get_menu_in_worker)
+        except SearchProfileMissingError:
+            raise ToolError("Your user profile is unavailable. Please create a profile and try again.") from None
+        except (SQLAlchemyError, RuntimeError, ValueError):
+            raise ToolError("Menu lookup is temporarily unavailable. Please try again.") from None
 
     # Starlette builds middleware in reverse so requests run in this order:
     # AuthenticationMiddleware -> AuthContextMiddleware -> RequireAuthMiddleware -> MCP.

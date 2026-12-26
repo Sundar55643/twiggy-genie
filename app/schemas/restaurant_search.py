@@ -38,6 +38,46 @@ class SearchDishResult(BaseModel):
     prep_minutes: int
 
 
+class GetMenuInput(BaseModel):
+    """The restaurant identifier accepted by get_menu."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    restaurant_id: StrictStr = Field(min_length=1, max_length=100)
+
+    @field_validator("restaurant_id", mode="before")
+    @classmethod
+    def trim_restaurant_id(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class GetMenuRestaurantSummary(BaseModel):
+    """Restaurant fields safe to expose with a menu."""
+
+    restaurant_id: str
+    name: str
+    city: str
+    cuisine: str
+    rating: float
+    price_band: int
+    is_open: bool
+
+
+class GetMenuOutput(BaseModel):
+    """Profile-filtered menu and a safe explanation of the result."""
+
+    reason: Literal[
+        "menu_found",
+        "restaurant_not_found",
+        "menu_empty",
+        "no_eligible_dishes",
+    ]
+    message: str
+    restaurant: GetMenuRestaurantSummary | None
+    dishes: list[SearchDishResult]
+    constraints: list[str] = Field(default_factory=list)
+
+
 class SearchRestaurantResult(BaseModel):
     restaurant_id: str
     name: str

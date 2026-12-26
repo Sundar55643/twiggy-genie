@@ -78,6 +78,33 @@ _DISH_MATCH_ORDER = """
 
 _ALL_DISH_CANDIDATES = text(_DISH_CANDIDATE_SELECT + _DISH_MATCH_ORDER)
 
+_GET_RESTAURANT_MENU = text(
+    """
+    SELECT
+        r.id AS restaurant_id,
+        r.name,
+        r.city,
+        r.cuisine,
+        r.rating AS restaurant_rating,
+        r.price_band,
+        r.is_open,
+        d.id AS dish_id,
+        d.name AS dish_name,
+        d.base_name,
+        d.veg_type,
+        d.jain_friendly,
+        d.allergens,
+        d.price,
+        d.rating AS dish_rating,
+        d.spice_level,
+        d.prep_minutes
+    FROM restaurants AS r
+    LEFT JOIN dishes AS d ON d.restaurant_id = r.id
+    WHERE r.id = :restaurant_id
+    ORDER BY d.name ASC NULLS LAST, d.id ASC NULLS LAST
+    """
+)
+
 
 def get_search_profile(session: Session, user_id: int) -> Mapping[str, Any] | None:
     """Fetch only the authenticated user's search preferences."""
@@ -132,3 +159,17 @@ def list_dish_candidates(
             + _DISH_MATCH_ORDER
         )
     return list(session.execute(statement, parameters).mappings().all())
+
+
+def get_restaurant_menu(
+    session: Session, *, restaurant_id: str
+) -> list[Mapping[str, Any]]:
+    """Return one restaurant and its dishes without untrusted text fields."""
+    return list(
+        session.execute(
+            _GET_RESTAURANT_MENU,
+            {"restaurant_id": restaurant_id},
+        )
+        .mappings()
+        .all()
+    )
