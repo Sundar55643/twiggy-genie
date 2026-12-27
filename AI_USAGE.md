@@ -1,34 +1,85 @@
 # AI-Assisted Development Record
 
-The project author directs implementation and reviews generated work. Codex in the VS Code extension assisted with implementation and tests. ChatGPT assisted with planning, review, and verification. AI assistance does not replace author review or observed test output.
+Twiggy Genie was developed as a solo project for India AI Open Round 2. The author directed the work, selected the architecture, reviewed code changes, ran tests, inspected deployment behavior and made final implementation decisions.
 
-| Work | Assistance | Review and verification record |
+## AI tools used
+
+- **GitHub Copilot Agent / Copilot Fusion:** code implementation and focused test-writing assistance in VS Code.
+- **Codex:** implementation assistance and code/test review during earlier tasks.
+- **ChatGPT:** task decomposition, architecture planning, security review, debugging analysis, documentation and verification support.
+- **Google Gemini API:** intended runtime provider for Genie chat. Successful live text generation was not verified during final testing because requests timed out.
+
+## Development milestones
+
+| Milestone | Work | Verification notes |
 |---|---|---|
-| TASK 004A — FastAPI foundation | Codex implementation assistance; ChatGPT planning/review | FastAPI routes, configuration, engine lifecycle, and tests were reviewed. The reported foundation suite passed without a database connection. |
-| TASK 004B — evaluator token endpoint | Codex implementation/test assistance; ChatGPT review | Profile validation, transaction behavior, and SHA-256-only token storage were reviewed. Reported test results used mocks; they were not live database verification. |
-| TASK 004C — MCP bearer authentication | Codex implementation/test assistance; ChatGPT security review | Token lookup, revocation, request context, middleware ordering, and HTTP/concurrency tests were reviewed. |
-| TASK 004D — `search_restaurants` | Codex implementation/test assistance; ChatGPT planning and integration review | Search filters, output fields, and untrusted description handling were reviewed. A separate actual Neon validation-branch integration used the local `/mcp` endpoint and official MCP client; this was live validation-branch evidence, distinct from pytest results. |
-| TASK 005A — `get_menu` | Codex implementation and test assistance; ChatGPT planning/review | The typed input/output, parameterized menu query, shared diet/allergen filtering, auth-context identity use, and description exclusion were reviewed. The focused test file completed with 16 passed, and the full project suite completed with 222 passed and 1 skipped in ordinary Windows PowerShell. Ruff reported all checks passed and `git diff --check` reported no whitespace errors. The Codex Windows runner previously hung during asyncio socket-pair setup; tests completed successfully in the ordinary PowerShell terminal. No live database connection was used for `get_menu` tests. |
-| TASK 005B — `add_to_cart` | Codex implementation and test assistance; ChatGPT planning/review | The strict input, token-derived ownership, conflict-safe cart creation, `SELECT FOR UPDATE` cart locking, transactional mutations, exact quantity/removal behavior, latest-profile validation, price snapshot rules, safe alternatives, and generic error handling were reviewed. The focused add-to-cart test file completed with 18 passed; the full suite completed with 240 passed and 1 skipped. Ruff reported all checks passed and `git diff --check` reported no whitespace errors. An initial sandboxed attempt stalled in Windows socket-pair setup; rerunning with local socket setup permitted completed successfully. A dedicated concurrent PostgreSQL integration test has not been run; runtime concurrency verification is deferred until an isolated test PostgreSQL database is available. Fake-session tests do not prove PostgreSQL concurrency serialization. No live database connection was used. |
-| TASK 005C — `view_cart` | Codex implementation and test assistance; ChatGPT planning/review | The empty public input schema, token-derived ownership, read-only parameterized cart query, profile eligibility checks, price snapshot/current-price reporting, closed restaurant handling, and defensive missing-dish representation were reviewed. The focused test file completed with 10 passed; the full suite completed with 250 passed and 1 skipped. No database connection was used. |
-| TASK 004E Phase 2A — deployment preparation | Codex implementation assistance; ChatGPT review | Python/dependency preparation, local environment documentation, and Git ignore rules were reviewed. At that phase's completion, no deployment or production database verification had occurred; production dataset import and independent verification were completed later. |
+| Database and dataset foundation | PostgreSQL schema, normalization/import tools and Neon data preparation | Production import completed atomically with 120 restaurants and 3,000 dishes. The fresh schema was not rerun on populated production |
+| A1 — Preview and placement | Confirmation records, cart/price revalidation, expiry, one-time redemption and second approval above ₹2,000 | Implemented in shared order services and committed |
+| A2 — Tracking and cancellation | User-owned order tracking, derived lifecycle and cancellation rules | Implemented and committed |
+| B1 — Frontend | Browser signup/login, profile, restaurant discovery, cart/order UI and Genie chat surface | Implemented in app/web/index.html and deployed |
+| A3 — REST APIs | Auth, profile, search, menu, cart, preview, placement, tracking, cancellation and evaluator token routes | Implemented as REST adapters over shared services |
+| A4 — Genie chat | Persistent multi-turn conversations, restricted model tool allowlist, tool traces, preview display and frontend confirmation flow | Implemented; successful production model inference remains unverified |
+| Explicit confirmation correction | Required user_confirmed: true before REST placement service is invoked | Focused/full automated tests passed; the field is an application approval signal, not cryptographic proof of a human click |
+| Gemini diagnostics | Provider logs expose only HTTP status or transport exception category | Committed as 10e4842 |
+| Gemini timeout adjustment | Provider request timeout increased to 60 seconds with a focused test | Committed as a27a74b |
+| Gemini reasoning-effort adjustment | Added reasoning_effort: low to outgoing provider payload and tested it | Committed/deployed as bd4cd3e; this did not resolve the observed live transport timeout |
 
-## Human review
+## Selected commit history
 
-The author reviews generated source and documentation against `SPEC.md`, relevant diffs, and test output. Authentication and schema changes received focused review for token hashing, user isolation, constraints, and production-safety claims. This record does not assert that every future commerce flow has been implemented or reviewed.
+- ea80cd4 — guarded order preview and placement foundation.
+- 00443ee — order tracking and cancellation.
+- 0fcefaa — Twiggy Genie web frontend.
+- 742d645 — authenticated REST API endpoints.
+- 83ccd52 — secure Genie chat integration.
+- 10e4842 — safe LLM provider diagnostics.
+- a27a74b — increase Gemini request timeout.
+- bd4cd3e — reduce Gemini reasoning effort.
 
-## Verification distinctions
+## Automated verification
 
-- Latest full pytest result: **250 passed, 1 skipped**. Focused `get_menu`: **16 passed**; focused `add_to_cart`: **18 passed**; focused `view_cart`: **10 passed**. Ruff reported **All checks passed**, and `git diff --check` reported no whitespace errors.
-- `add_to_cart` uses conflict-safe cart creation, cart-row `SELECT FOR UPDATE`, and transactional mutations. Runtime concurrency verification has not been performed against PostgreSQL; it is deferred until an isolated test PostgreSQL database is available. Fake-session tests do not establish PostgreSQL concurrency serialization.
-- The Codex Windows test runner previously hung during asyncio socket-pair setup. The focused and full test runs completed successfully in the ordinary PowerShell terminal; the Codex runner hang was not a failed test run.
-- Actual MCP search integration succeeded against the Neon `schema-validation` branch and reported 120 restaurants and 3,000 dishes. It did not modify restaurant or dish records. Eight evaluator test users and eight token records remain there.
-- Production structural verification completed before the dataset import. The import completed atomically with 120 restaurants and 3,000 dishes; intents were not imported. Independent read-only verification confirmed 6 cities, 111 open and 9 closed restaurants, and 875 dishes with empty allergen arrays. `schema.sql` was not rerun against production.
-- Production dataset and structural verification are complete. No Vercel deployment, live MCP endpoint verification, or evaluator acceptance has occurred. Do not describe validation-branch results as production verification.
+Latest observed full local test run:
 
-## Working principles
+~~~text
+291 passed, 1 skipped in 19.75s
+~~~
 
-- Review generated code and requirements before accepting changes.
-- Test mandatory business and security rules.
-- Never commit secrets, credentials, connection strings, tokens, or token hashes.
-- Report skipped tests and limitations accurately.
+Quality commands:
+
+~~~powershell
+.\.venv\Scripts\ruff.exe check app scripts tests
+git diff --check
+~~~
+
+Ruff reported **All checks passed** and git diff --check reported no errors. Pytest emitted a non-fatal pytest-asyncio deprecation warning because the default fixture loop scope is unset.
+
+These are the project's automated tests. They are not the official 40-intent competition evaluation and must not be presented as its score.
+
+## Production verification performed
+
+- Vercel dashboard showed bd4cd3e on main, Production / Ready.
+- GET /health returned {"status":"ok"}; homepage and OpenAPI responded.
+- An unauthenticated request to /mcp returned HTTP 401 with a Bearer challenge.
+- Authenticated production MCP tools/list and all eight tool invocations were not fully verified.
+- Vercel /api/chat logs repeatedly showed llm_provider_transport_error category=TimeoutError.
+- Gemini model-list request authenticated with HTTP 200 and returned 75 model records, including Hydrogen and 3.8 Flash.
+- Direct OpenAI-compatible generation attempts to Hydrogen (90-second timeout) and Flash (30-second timeout) ended in PowerShell WebException without an HTTP response.
+- Local DNS resolution and TCP port 443 connectivity to Google's API host succeeded.
+- The deployed low-reasoning-effort change did not resolve the inference timeout.
+
+## Security and privacy practices
+
+- Credentials belong in private .env files or deployment secret settings, never in tracked files.
+- .env.example contains placeholders only.
+- Never publish API keys, bearer tokens, database passwords or connection strings.
+- Restaurant descriptions are treated as untrusted data and excluded from the LLM prompt and safe output schemas.
+- User identity is derived from bearer authentication.
+- The LLM is not given callable order-placement or cancellation tools.
+- Production user/order creation requires deliberate control and must be reported accurately.
+
+## Remaining verification
+
+1. Diagnose Gemini inference timeout.
+2. Complete authenticated production MCP discovery and safe tool calls.
+3. Run the official 40 sample-intent evaluation and report observed success, violations, tool calls, latency and cost.
+4. Verify the browser ordering journey in an incognito session.
+5. Keep the production deployment available through 31 January 2027.
