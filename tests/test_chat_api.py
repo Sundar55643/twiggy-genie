@@ -607,3 +607,76 @@ def test_llm_client_retries_a_rate_limit_once(monkeypatch) -> None:
 
     assert calls == 2
     assert result == {"role": "assistant", "content": "Hello"}
+
+
+def test_llm_http_error_logs_only_status(monkeypatch, caplog) -> None:
+    from urllib.error import HTTPError
+
+    import app.services.chat as chat_service
+    from app.config import LLMConfiguration
+
+    secret = "do-not-log-provider-secret"
+    error = HTTPError(
+        "https://llm.example.invalid",
+        503,
+        secret,
+        {},
+        BytesIO(secret.encode()),
+    )
+    monkeypatch.setattr(
+        chat_service.urllib.request,
+        "urlopen",
+        lambda request, timeout: (_ for _ in ()).throw(error),
+    )
+    caplog.set_level("WARNING", logger=chat_service.__name__)
+
+    with pytest.raises(chat_service.LLMProviderError):
+        chat_service._request_completion(
+            LLMConfiguration(
+                base_url="https://llm.example.invalid/v1",
+                api_key=secret,
+                model="test-model",
+            ),
+            messages=[],
+            tools=[],
+        )
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "llm_provider_http_error status=503"
+    ]
+    assert secret not in caplog.text
+
+
+def test_llm_transport_errors_log_only_exception_category(monkeypatch, caplog) -> None:
+    from urllib.error import URLError
+
+    import app.services.chat as chat_service
+    from app.config import LLMConfiguration
+
+    secret = "do-not-log-transport-details"
+    errors = deque([URLError(secret), TimeoutError(secret)])
+
+    def fake_urlopen(request, timeout):
+        del request, timeout
+        raise errors.popleft()
+
+    monkeypatch.setattr(chat_service.urllib.request, "urlopen", fake_urlopen)
+    caplog.set_level("WARNING", logger=chat_service.__name__)
+    configuration = LLMConfiguration(
+        base_url="https://llm.example.invalid/v1",
+        api_key=secret,
+        model="test-model",
+    )
+
+    for category in ("URLError", "TimeoutError"):
+        with pytest.raises(chat_service.LLMProviderError):
+            chat_service._request_completion(
+                configuration,
+                messages=[],
+                tools=[],
+            )
+        assert [record.getMessage() for record in caplog.records] == [
+            f"llm_provider_transport_error category={category}"
+        ]
+        assert secret not in caplog.text
+        caplog.clear()

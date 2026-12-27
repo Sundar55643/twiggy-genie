@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 import urllib.error
 import urllib.request
@@ -39,6 +40,8 @@ from app.services.restaurant_search import (
     search_restaurants,
     view_cart,
 )
+
+logger = logging.getLogger(__name__)
 
 MAX_TOOL_CALLS_PER_MESSAGE = 8
 MAX_HISTORY_MESSAGES = 40
@@ -194,6 +197,7 @@ def _request_completion(
             with urllib.request.urlopen(request, timeout=30) as response:
                 body = response.read()
         except urllib.error.HTTPError as exc:
+            logger.warning("llm_provider_http_error status=%d", exc.code)
             if exc.code == 429 and attempt == 0:
                 time.sleep(1)
                 continue
@@ -204,7 +208,11 @@ def _request_completion(
             raise LLMProviderError(
                 "Genie could not reach its language provider. Please retry."
             ) from None
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            logger.warning(
+                "llm_provider_transport_error category=%s",
+                type(exc).__name__,
+            )
             raise LLMProviderError(
                 "Genie could not reach its language provider. Please retry."
             ) from None
