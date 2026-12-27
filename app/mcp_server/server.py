@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Mapping
 from typing import Annotated
 
@@ -17,6 +18,7 @@ from mcp.server.auth.middleware.bearer_auth import (
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field, StrictStr
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.applications import Starlette
@@ -56,6 +58,18 @@ class _MCPPathAuthRouter:
         await self.unauthenticated_app(scope, receive, send)
 
 
+def _transport_security() -> TransportSecuritySettings:
+    """Allow localhost plus this deployment's own hostnames on /mcp."""
+    hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+    origins = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]
+    for key in ("PUBLIC_HOST", "VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL"):
+        host = os.environ.get(key, "").strip()
+        if host:
+            hosts.append(host)
+            origins.append(f"https://{host}")
+    return TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=origins)
+
+
 def create_mcp_asgi_app(
     session_factory_provider: SessionFactoryProvider,
     *,
@@ -67,6 +81,7 @@ def create_mcp_asgi_app(
     streamable_app = server.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
+        transport_security=_transport_security(),
     )
 
     @server.tool(
