@@ -1158,8 +1158,105 @@
         }
       });
 
+      function appendInlineMarkdown(parent, source) {
+        // Render a small, safe Markdown subset using DOM nodes (never innerHTML).
+        const pattern = /(\*\*([^*]+)\*\*|__([^_]+)__|`([^`]+)`|\*([^*]+)\*|_([^_]+)_)/g;
+        let cursor = 0;
+        let match;
+        while ((match = pattern.exec(source)) !== null) {
+          if (match.index > cursor) {
+            parent.appendChild(document.createTextNode(source.slice(cursor, match.index)));
+          }
+          let element;
+          if (match[2] !== undefined || match[3] !== undefined) {
+            element = document.createElement("strong");
+            element.textContent = match[2] ?? match[3];
+          } else if (match[4] !== undefined) {
+            element = document.createElement("code");
+            element.textContent = match[4];
+          } else {
+            element = document.createElement("em");
+            element.textContent = match[5] ?? match[6];
+          }
+          parent.appendChild(element);
+          cursor = pattern.lastIndex;
+        }
+        if (cursor < source.length) {
+          parent.appendChild(document.createTextNode(source.slice(cursor)));
+        }
+      }
+
+      function renderAssistantMarkdown(container, markdown) {
+        const lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
+        let paragraph = [];
+        let list = null;
+        let codeBlock = null;
+
+        const flushParagraph = () => {
+          if (!paragraph.length) return;
+          const p = document.createElement("p");
+          appendInlineMarkdown(p, paragraph.join(" "));
+          container.appendChild(p);
+          paragraph = [];
+        };
+        const closeList = () => { list = null; };
+        const flushCode = () => {
+          if (!codeBlock) return;
+          const pre = document.createElement("pre");
+          const code = document.createElement("code");
+          code.textContent = codeBlock.join("\n");
+          pre.appendChild(code);
+          container.appendChild(pre);
+          codeBlock = null;
+        };
+
+        for (const line of lines) {
+          if (codeBlock) {
+            if (/^\s*```/.test(line)) flushCode();
+            else codeBlock.push(line);
+            continue;
+          }
+          if (/^\s*```/.test(line)) {
+            flushParagraph(); closeList(); codeBlock = [];
+            continue;
+          }
+          const heading = line.match(/^\s{0,3}(#{1,3})\s+(.+)$/);
+          if (heading) {
+            flushParagraph(); closeList();
+            const h = document.createElement("h" + heading[1].length);
+            appendInlineMarkdown(h, heading[2].replace(/\s+#+\s*$/, ""));
+            container.appendChild(h);
+            continue;
+          }
+          const item = line.match(/^\s*(?:[-*+]\s+|(\d+)\.\s+)(.+)$/);
+          if (item) {
+            flushParagraph();
+            const ordered = item[1] !== undefined;
+            if (!list || list.tagName.toLowerCase() !== (ordered ? "ol" : "ul")) {
+              closeList();
+              list = document.createElement(ordered ? "ol" : "ul");
+              container.appendChild(list);
+            }
+            const li = document.createElement("li");
+            appendInlineMarkdown(li, item[2]);
+            list.appendChild(li);
+            continue;
+          }
+          if (!line.trim()) {
+            flushParagraph(); closeList();
+          } else {
+            closeList();
+            paragraph.push(line.trim());
+          }
+        }
+        flushParagraph();
+        flushCode();
+      }
+
       function appendChatMessage(role, message) {
-        const node = textEl("div", message, "message " + role);
+        const node = textEl("div", "", "message " + role);
+        if (role === "assistant") renderAssistantMarkdown(node, message);
+        else node.textContent = String(message ?? "");
         $("chatMessages").appendChild(node);
         $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
       }
