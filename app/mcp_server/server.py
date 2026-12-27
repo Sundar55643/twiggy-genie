@@ -32,11 +32,13 @@ from app.schemas.restaurant_search import (
     GetMenuOutput,
     SearchRestaurantsInput,
     SearchRestaurantsOutput,
+    ViewCartOutput,
 )
 from app.services.restaurant_search import SearchProfileMissingError
 from app.services.restaurant_search import add_to_cart as run_add_to_cart
 from app.services.restaurant_search import get_menu as run_get_menu
 from app.services.restaurant_search import search_restaurants as run_restaurant_search
+from app.services.restaurant_search import view_cart as run_view_cart
 
 
 class _MCPPathAuthRouter:
@@ -201,6 +203,45 @@ def create_mcp_asgi_app(
             raise ToolError("Your user profile is unavailable. Please create a profile and try again.") from None
         except (SQLAlchemyError, RuntimeError, ValueError):
             raise ToolError("Cart update is temporarily unavailable. Please try again.") from None
+
+    @server.tool(
+        name="view_cart",
+        description=(
+            "View the authenticated user's current cart, including current eligibility and price checks. "
+            "This tool does not change the cart."
+        ),
+        structured_output=True,
+    )
+    async def view_cart(context: Context) -> ViewCartOutput:
+        """Read the authenticated user's cart without accepting a user or cart identifier."""
+        request_params = context.request_context.params or {}
+        raw_arguments = request_params.get("arguments")
+        if raw_arguments is not None and (
+            not isinstance(raw_arguments, Mapping) or bool(raw_arguments)
+        ):
+            raise ToolError("view_cart does not accept arguments. Call it without arguments.")
+
+        access_token = get_access_token()
+        if access_token is None or access_token.subject is None:
+            raise ToolError("Authentication is required to view your cart. Please retry with your bearer token.")
+        try:
+            user_id = int(access_token.subject)
+            if user_id <= 0:
+                raise ValueError
+        except ValueError:
+            raise ToolError("The authenticated user context is invalid. Please obtain a fresh bearer token.") from None
+
+        def view_cart_in_worker() -> ViewCartOutput:
+            session_factory = session_factory_provider()
+            if session_factory is None:
+                raise RuntimeError("Database session factory is unavailable")
+            with session_factory() as session:
+                return run_view_cart(session, user_id=user_id)
+
+        try:
+            return await asyncio.to_thread(view_cart_in_worker)
+        except (SQLAlchemyError, RuntimeError, ValueError):
+            raise ToolError("Cart lookup is temporarily unavailable. Please try again.") from None
 
     # Starlette builds middleware in reverse so requests run in this order:
     # AuthenticationMiddleware -> AuthContextMiddleware -> RequireAuthMiddleware -> MCP.

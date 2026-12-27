@@ -163,6 +163,36 @@ _CURRENT_CART_ITEMS = text(
     """
 )
 
+_GET_CART_VIEW = text(
+    """
+    SELECT
+        c.restaurant_id AS cart_restaurant_id,
+        r.id AS restaurant_id,
+        r.name AS restaurant_name,
+        r.city,
+        r.cuisine,
+        r.rating AS restaurant_rating,
+        r.price_band,
+        r.is_open,
+        ci.dish_id,
+        ci.quantity,
+        ci.unit_price,
+        d.name AS dish_name,
+        d.base_name,
+        d.veg_type,
+        d.jain_friendly,
+        d.allergens,
+        d.price AS current_price
+    FROM carts AS c
+    LEFT JOIN restaurants AS r ON r.id = c.restaurant_id
+    LEFT JOIN cart_items AS ci ON ci.user_id = c.user_id
+    LEFT JOIN dishes AS d
+        ON d.id = ci.dish_id AND d.restaurant_id = ci.restaurant_id
+    WHERE c.user_id = :user_id
+    ORDER BY ci.dish_id NULLS FIRST
+    """
+)
+
 _GET_CURRENT_DISH = text(
     """
     SELECT
@@ -308,6 +338,11 @@ def get_current_cart_items(session: Session, user_id: int) -> list[Mapping[str, 
         .mappings()
         .all()
     )
+
+
+def get_cart_view(session: Session, user_id: int) -> list[Mapping[str, Any]]:
+    """Read the caller's cart, restaurant, and current dish facts without locks."""
+    return list(session.execute(_GET_CART_VIEW, {"user_id": user_id}).mappings().all())
 
 
 def get_current_dish(session: Session, dish_id: str) -> Mapping[str, Any] | None:

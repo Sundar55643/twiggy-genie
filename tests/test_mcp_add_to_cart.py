@@ -443,7 +443,7 @@ async def test_mcp_authentication_schema_and_two_user_isolation() -> None:
     server = MCPServer(name="add-cart-test", version="test")
     app = create_app(database_url=None, session_factory=backend, mcp_server=server)  # type: ignore[arg-type]
     tools = {tool.name: tool for tool in await server.list_tools()}
-    assert set(tools) == {"search_restaurants", "get_menu", "add_to_cart"}
+    assert set(tools) == {"search_restaurants", "get_menu", "add_to_cart", "view_cart"}
     input_schema = tools["add_to_cart"].input_schema
     assert set(input_schema["properties"]) == {"dish_id", "quantity"}
     assert set(input_schema["required"]) == {"dish_id", "quantity"}

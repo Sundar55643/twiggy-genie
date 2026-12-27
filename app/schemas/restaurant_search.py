@@ -110,6 +110,36 @@ class CartSummary(BaseModel):
     total: int | None
 
 
+class ViewCartLineResult(CartLineResult):
+    """Current cart line, including defensive missing-dish and eligibility state."""
+
+    name: str | None
+    base_name: str | None
+    current_price: int | None
+    veg_type: Literal["veg", "egg", "nonveg"] | None
+    jain_friendly: bool | None
+    allergens: list[str] | None
+    eligible: bool
+    exclusion_reasons: list[str] = Field(default_factory=list)
+    price_changed: bool | None
+
+
+class ViewCartSummary(CartSummary):
+    """Safe restaurant details and totals for the authenticated user's cart."""
+
+    restaurant: GetMenuRestaurantSummary | None
+    items: list[ViewCartLineResult]
+    item_count: int
+    snapshot_total: int
+    is_orderable: bool
+
+
+class ViewCartOutput(BaseModel):
+    message: str
+    cart: ViewCartSummary | None
+    constraints: list[str] = Field(default_factory=list)
+
+
 class SearchRestaurantResult(BaseModel):
     restaurant_id: str
     name: str

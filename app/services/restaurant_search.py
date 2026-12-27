@@ -19,6 +19,9 @@ from app.schemas.restaurant_search import (
     SearchDishResult,
     SearchRestaurantResult,
     SearchRestaurantsOutput,
+    ViewCartLineResult,
+    ViewCartOutput,
+    ViewCartSummary,
 )
 
 MAX_RESTAURANTS = 20
@@ -403,6 +406,126 @@ def _cart_summary(
     )
 
 
+def view_cart(session: Session, *, user_id: int) -> ViewCartOutput:
+    """Return a read-only, current validation view of the authenticated user's cart."""
+    with session.begin():
+        rows = restaurant_repository.get_cart_view(session, user_id)
+        line_rows = [row for row in rows if row["dish_id"] is not None]
+        if not line_rows:
+            return ViewCartOutput(
+                message="Your cart is empty.",
+                cart=ViewCartSummary(
+                    restaurant_id=None,
+                    restaurant=None,
+                    items=[],
+                    item_count=0,
+                    snapshot_total=0,
+                    total=0,
+                    is_orderable=False,
+                ),
+            )
+
+        profile = restaurant_repository.get_search_profile(session, user_id)
+        if profile is None:
+            return ViewCartOutput(
+                message="Your cart could not be validated because your profile is unavailable.",
+                cart=None,
+                constraints=["profile_validation_unavailable"],
+            )
+
+        diet = normalize_diet(profile["diet"])
+        user_allergens = normalize_allergens(profile["allergens"])
+        first_row = rows[0]
+        restaurant_id = first_row["cart_restaurant_id"]
+        restaurant = None
+        constraints: set[str] = set()
+        if restaurant_id is not None and first_row["restaurant_id"] is not None:
+            restaurant = GetMenuRestaurantSummary(
+                restaurant_id=str(first_row["restaurant_id"]),
+                name=str(first_row["restaurant_name"]),
+                city=str(first_row["city"]),
+                cuisine=str(first_row["cuisine"]),
+                rating=_as_float(first_row["restaurant_rating"]),
+                price_band=int(first_row["price_band"]),
+                is_open=bool(first_row["is_open"]),
+            )
+        elif restaurant_id is not None:
+            constraints.add("restaurant_unavailable")
+
+        items: list[ViewCartLineResult] = []
+        snapshot_total = 0
+        current_total = 0
+        current_total_available = True
+        for row in line_rows:
+            dish_available = row["dish_name"] is not None
+            reasons: list[str] = []
+            price_changed: bool | None = None
+            if not dish_available:
+                reasons.append("dish_unavailable")
+            else:
+                allowed, profile_reasons = dish_exclusions(diet, user_allergens, row)
+                reasons.extend(profile_reasons)
+                if restaurant is None:
+                    reasons.append("restaurant_unavailable")
+                elif not restaurant.is_open:
+                    reasons.append("restaurant_closed")
+                price_changed = int(row["unit_price"]) != int(row["current_price"])
+                if price_changed:
+                    reasons.append("price_changed")
+                eligible = allowed and not reasons
+
+            if not dish_available:
+                eligible = False
+                current_price = None
+                allergens = None
+            else:
+                current_price = int(row["current_price"])
+                allergens = normalize_allergens(row["allergens"])
+
+            quantity = int(row["quantity"])
+            unit_price = int(row["unit_price"])
+            snapshot_total += quantity * unit_price
+            if current_price is None:
+                current_total_available = False
+            else:
+                current_total += quantity * current_price
+            constraints.update(reasons)
+            items.append(
+                ViewCartLineResult(
+                    dish_id=str(row["dish_id"]),
+                    name=str(row["dish_name"]) if dish_available else None,
+                    base_name=str(row["base_name"]) if dish_available else None,
+                    quantity=quantity,
+                    unit_price=unit_price,
+                    current_price=current_price,
+                    veg_type=row["veg_type"] if dish_available else None,
+                    jain_friendly=bool(row["jain_friendly"]) if dish_available else None,
+                    allergens=allergens,
+                    eligible=eligible,
+                    exclusion_reasons=sorted(set(reasons)),
+                    price_changed=price_changed,
+                )
+            )
+
+        constraint_list = sorted(constraints)
+        is_orderable = bool(items) and not constraint_list
+        return ViewCartOutput(
+            message=(
+                "Your cart is currently orderable based on the latest data."
+                if is_orderable
+                else "Your cart is not currently orderable. Review the listed constraints."
+            ),
+            cart=ViewCartSummary(
+                restaurant_id=str(restaurant_id) if restaurant_id is not None else None,
+                restaurant=restaurant,
+                items=items,
+                item_count=len(items),
+                snapshot_total=snapshot_total,
+                total=current_total if current_total_available else None,
+                is_orderable=is_orderable,
+            ),
+            constraints=constraint_list,
+        )
 def _cart_alternatives(
     session: Session,
     *,

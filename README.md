@@ -10,13 +10,15 @@ MCP-powered food discovery and ordering platform for India AI Open — Round 2.
 - `search_restaurants`: complete and verified through the local HTTP `/mcp` endpoint against the Neon `schema-validation` branch.
 - `get_menu`: implemented with authenticated-user diet/allergen filtering, typed safe output, and unit/MCP isolation tests.
 - `add_to_cart`: implemented with authenticated cart ownership, exact quantity replacement/removal, current-profile revalidation, price snapshots, and safe MCP output. It uses conflict-safe cart creation, `SELECT FOR UPDATE` cart-row locking, and transactional cart mutations.
-- Completed MCP tools (3): `search_restaurants`, `get_menu`, and `add_to_cart`.
-- Remaining MCP tools (5): `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`.
-- `add_to_cart` focused tests: 18 passed, including authentication, cross-user isolation, generic errors, exact quantity behavior, and safe cart validation. The latest full suite completed with 240 passed and 1 skipped. A dedicated concurrent PostgreSQL integration test has not been run; runtime concurrency verification is deferred until an isolated test PostgreSQL database is available. Fake-session tests do not establish PostgreSQL concurrency serialization.
+- `view_cart`: implemented as an authenticated read-only cart view with current price, profile eligibility, and restaurant status checks.
+- Completed MCP tools (4): `search_restaurants`, `get_menu`, `add_to_cart`, and `view_cart`.
+- Remaining MCP tools (4): `preview_order`, `place_order`, `track_order`, and `cancel_order`.
+- `add_to_cart` focused tests: 18 passed, including authentication, cross-user isolation, generic errors, exact quantity behavior, and safe cart validation. A dedicated concurrent PostgreSQL integration test has not been run; runtime concurrency verification is deferred until an isolated test PostgreSQL database is available. Fake-session tests do not establish PostgreSQL concurrency serialization.
+- `view_cart` focused tests: 10 passed. The latest full project suite completed with 250 passed and 1 skipped.
 - Production dataset import completed atomically: 120 restaurants and 3,000 dishes; intents were not imported. Independent read-only verification confirmed 6 cities, 111 open and 9 closed restaurants, and 875 dishes with empty allergen arrays. Production structure was verified before import; `schema.sql` was not rerun against production.
 - Focused `get_menu` tests: 16 passed. Latest complete project suite: 240 passed, 1 skipped. Ruff reported **All checks passed**; `git diff --check` reported no whitespace errors. These runs completed in Windows PowerShell after local asyncio socket-pair setup was permitted.
 - Eight evaluator test users and eight token records from integration testing remain on the validation branch.
-- The five remaining MCP tools and the frontend are pending. No Vercel deployment has occurred.
+- The four remaining MCP tools and the frontend are pending. No Vercel deployment has occurred.
 
 ## Architecture
 
@@ -37,6 +39,6 @@ The canonical source dataset is under `data/twiggy_genie_v1/`. `scripts/import_d
 .\.venv\Scripts\python.exe -m ruff check app scripts tests
 ```
 
-The focused `get_menu` test file completed with 16 passed. After `add_to_cart`, the focused cart test file completed with 18 passed and the full suite completed with 240 passed and 1 skipped. Ruff reported **All checks passed** and `git diff --check` reported no whitespace errors. The sandboxed Codex runner initially hung during local asyncio socket-pair setup; rerunning with local socket setup permitted completed successfully. Production dataset import and read-only verification are complete. Vercel deployment, live MCP endpoint verification, and evaluator acceptance have not occurred.
+The focused `get_menu` test file completed with 16 passed, the `add_to_cart` test file with 18 passed, and the `view_cart` test file with 10 passed. The latest full suite completed with 250 passed and 1 skipped. Ruff reported **All checks passed** and `git diff --check` reported no whitespace errors. The sandboxed Codex runner initially hung during local asyncio socket-pair setup; rerunning with local socket setup permitted completed successfully. Production dataset import and read-only verification are complete. Vercel deployment, live MCP endpoint verification, and evaluator acceptance have not occurred.
 
 The official 40-intent evaluation suite and frontend are still pending.
