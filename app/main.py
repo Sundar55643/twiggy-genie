@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from mcp.server.mcpserver import MCPServer
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.auth import router as auth_router
+from app.api.commerce import router as commerce_router
 from app.api.eval import router as evaluation_router
+from app.api.profile import router as profile_router
 from app.config import get_database_url_from_environment
 from app.db import create_session_factory
 from app.mcp_server.server import create_mcp_asgi_app
@@ -46,10 +51,21 @@ def create_app(
         lifespan=lifespan,
     )
     application.include_router(evaluation_router)
+    application.include_router(auth_router)
+    application.include_router(profile_router)
+    application.include_router(commerce_router)
     mcp_asgi_app = create_mcp_asgi_app(
         lambda: getattr(application.state, "session_factory", None),
         server=mcp_server,
     )
+
+    @application.get("/", include_in_schema=False)
+    async def frontend() -> FileResponse:
+        return FileResponse(
+            Path(__file__).parent / "web" / "index.html",
+            media_type="text/html",
+        )
+
     @application.get("/health", tags=["system"])
     async def health() -> dict[str, str]:
         return {"status": "ok"}
