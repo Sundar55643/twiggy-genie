@@ -1,0 +1,1229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twiggy Genie</title>
+  <style>
+    :root {
+      --ink: #172033;
+      --muted: #667085;
+      --brand: #5b4fe7;
+      --brand-dark: #4338ca;
+      --surface: #ffffff;
+      --line: #e5e7eb;
+      --soft: #f7f8fc;
+      --success: #166534;
+      --success-bg: #ecfdf3;
+      --error: #b42318;
+      --error-bg: #fff1f0;
+      --warning: #92400e;
+      --warning-bg: #fffbeb;
+      --radius: 14px;
+      --shadow: 0 10px 30px rgba(23, 32, 51, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, Segoe UI, Arial, sans-serif;
+      color: var(--ink);
+      background: var(--soft);
+    }
+    button, input, select, textarea {
+      font: inherit;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.58;
+    }
+    .hidden { display: none !important; }
+
+    .auth-shell {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .auth-card {
+      width: min(440px, 100%);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      padding: 28px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 22px;
+      font-weight: 800;
+      margin-bottom: 20px;
+    }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      color: white;
+      background: var(--brand);
+    }
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .tab {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px;
+      background: #eef0f6;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .tab.active {
+      background: var(--brand);
+      color: white;
+    }
+
+    .app-shell {
+      min-height: 100vh;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 24px;
+      background: rgba(255,255,255,.96);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(10px);
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .layout {
+      max-width: 1440px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 18px;
+      padding: 18px;
+    }
+    .main-column, .side-column {
+      min-width: 0;
+      display: grid;
+      gap: 18px;
+      align-content: start;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: 0 2px 10px rgba(23,32,51,.03);
+    }
+    .card h2, .card h3 {
+      margin-top: 0;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+    .field.full { grid-column: 1 / -1; }
+    label {
+      font-size: 13px;
+      font-weight: 700;
+    }
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid #d6dae3;
+      border-radius: 9px;
+      background: white;
+      color: var(--ink);
+      padding: 10px 11px;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(91,79,231,.12);
+    }
+    textarea {
+      min-height: 84px;
+      resize: vertical;
+    }
+    .checkbox-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0,1fr));
+      gap: 8px;
+    }
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+      min-height: 38px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 7px 9px;
+    }
+    .check input {
+      width: 16px;
+      height: 16px;
+    }
+
+    .btn {
+      border: 1px solid transparent;
+      border-radius: 9px;
+      min-height: 40px;
+      padding: 9px 13px;
+      background: #edf0f5;
+      color: var(--ink);
+      font-weight: 750;
+    }
+    .btn.primary {
+      background: var(--brand);
+      color: white;
+    }
+    .btn.primary:hover { background: var(--brand-dark); }
+    .btn.danger {
+      background: var(--error-bg);
+      color: var(--error);
+      border-color: #fecaca;
+    }
+    .btn.small {
+      min-height: 34px;
+      padding: 6px 9px;
+      font-size: 13px;
+    }
+    .btn.block { width: 100%; }
+
+    .search-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .list {
+      display: grid;
+      gap: 10px;
+    }
+    .restaurant {
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 12px;
+      cursor: pointer;
+    }
+    .restaurant:hover {
+      border-color: #bbb6f4;
+      background: #fafaff;
+    }
+    .restaurant.selected {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 2px rgba(91,79,231,.10);
+    }
+    .title-row, .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .title-row h3 { margin: 0; }
+    .muted { color: var(--muted); }
+    .pill {
+      display: inline-block;
+      border-radius: 999px;
+      background: #eef0f6;
+      color: #475467;
+      padding: 4px 8px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pill.closed {
+      background: var(--error-bg);
+      color: var(--error);
+    }
+    .dish {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      align-items: center;
+      border-top: 1px solid var(--line);
+      padding: 12px 0;
+    }
+    .dish:first-child { border-top: 0; }
+    .dish-name { font-weight: 800; }
+    .dish-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .dish-actions input {
+      width: 68px;
+      text-align: center;
+    }
+
+    .cart-list {
+      display: grid;
+      gap: 8px;
+    }
+    .cart-item {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 8px;
+    }
+    .cart-controls {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .cart-controls input {
+      width: 58px;
+      text-align: center;
+      padding: 6px;
+    }
+    .total {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 12px;
+      font-size: 18px;
+      font-weight: 800;
+    }
+
+    .notice {
+      border-radius: 9px;
+      padding: 10px 12px;
+      margin: 8px 0;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .notice.success { background: var(--success-bg); color: var(--success); }
+    .notice.error { background: var(--error-bg); color: var(--error); }
+    .notice.info { background: #eff6ff; color: #175cd3; }
+    .notice.warning { background: var(--warning-bg); color: var(--warning); }
+
+    .receipt-grid {
+      display: grid;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .receipt-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .receipt-item.pass { background: var(--success-bg); }
+    .receipt-item.fail { background: var(--error-bg); }
+
+    .chat-messages {
+      min-height: 180px;
+      max-height: 320px;
+      overflow-y: auto;
+      display: grid;
+      align-content: start;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .message {
+      max-width: 92%;
+      border-radius: 10px;
+      padding: 9px 10px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .message.user {
+      justify-self: end;
+      background: #eeecff;
+    }
+    .message.assistant {
+      justify-self: start;
+      background: #f1f3f7;
+    }
+    .trace {
+      max-width: 92%;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 8px;
+      background: #fafafa;
+      font-size: 12px;
+    }
+    .trace-title {
+      font-weight: 800;
+      margin-bottom: 5px;
+    }
+    .chat-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+    .chat-row textarea {
+      min-height: 44px;
+      max-height: 120px;
+    }
+
+    .status-line {
+      display: grid;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .spinner {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 2px solid #d6dae3;
+      border-top-color: var(--brand);
+      border-radius: 50%;
+      animation: spin .8s linear infinite;
+      vertical-align: -2px;
+      margin-right: 6px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+      .side-column { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    }
+    @media (max-width: 640px) {
+      .topbar { height: auto; min-height: 68px; padding: 10px 12px; }
+      .topbar-actions { flex-wrap: wrap; justify-content: flex-end; }
+      .layout { padding: 10px; }
+      .side-column { grid-template-columns: 1fr; }
+      .form-grid { grid-template-columns: 1fr; }
+      .field.full { grid-column: auto; }
+      .checkbox-grid { grid-template-columns: 1fr; }
+      .dish { grid-template-columns: 1fr; }
+      .dish-actions { justify-content: flex-start; }
+      .search-row, .chat-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <section id="authView" class="auth-shell">
+    <div class="auth-card">
+      <div class="brand"><span class="brand-mark">TG</span><span>Twiggy Genie</span></div>
+      <div class="auth-tabs">
+        <button id="loginTab" class="tab active" type="button">Login</button>
+        <button id="signupTab" class="tab" type="button">Sign up</button>
+      </div>
+      <form id="authForm">
+        <div class="form-grid">
+          <div class="field full">
+            <label for="authEmail">Email</label>
+            <input id="authEmail" type="email" autocomplete="email" required>
+          </div>
+          <div class="field full">
+            <label for="authPassword">Password</label>
+            <input id="authPassword" type="password" autocomplete="current-password" required>
+          </div>
+          <div id="signupFields" class="field full hidden">
+            <div class="form-grid">
+              <div class="field">
+                <label for="signupDiet">Diet</label>
+                <select id="signupDiet">
+                  <option value="veg">veg</option>
+                  <option value="jain">jain</option>
+                  <option value="eggetarian">eggetarian</option>
+                  <option value="nonveg">nonveg</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="signupCity">City</label>
+                <select id="signupCity">
+                  <option>Bengaluru</option>
+                  <option>Mumbai</option>
+                  <option>Delhi</option>
+                  <option>Hyderabad</option>
+                  <option>Chennai</option>
+                  <option>Pune</option>
+                </select>
+              </div>
+              <div class="field full">
+                <label>Allergens</label>
+                <div id="signupAllergens" class="checkbox-grid"></div>
+              </div>
+              <div class="field">
+                <label for="signupBudget">Budget</label>
+                <input id="signupBudget" type="number" min="0" step="1" value="1000">
+              </div>
+            </div>
+          </div>
+        </div>
+        <button id="authSubmit" class="btn primary block" type="submit" style="margin-top:14px">Login</button>
+        <div id="authStatus" class="status-line"></div>
+      </form>
+    </div>
+  </section>
+
+  <section id="appView" class="app-shell hidden">
+    <header class="topbar">
+      <div class="brand" style="margin:0"><span class="brand-mark">TG</span><span>Twiggy Genie</span></div>
+      <div class="topbar-actions">
+        <button id="profileToggle" class="btn small" type="button">Profile</button>
+        <button id="logoutBtn" class="btn small danger" type="button">Logout</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <div class="main-column">
+        <section class="card">
+          <h2>Discover restaurants</h2>
+          <form id="searchForm" class="search-row">
+            <input id="dishSearch" type="search" placeholder="Search by dish name" aria-label="Search by dish name">
+            <button class="btn primary" type="submit">Search</button>
+          </form>
+          <div id="searchStatus" class="status-line"></div>
+          <div id="restaurantList" class="list"></div>
+        </section>
+
+        <section id="menuCard" class="card hidden">
+          <div class="row-between">
+            <h2 id="menuTitle" style="margin-bottom:0">Menu</h2>
+            <button id="closeMenu" class="btn small" type="button">Close</button>
+          </div>
+          <div id="menuStatus" class="status-line"></div>
+          <div id="menuList" class="list"></div>
+        </section>
+      </div>
+
+      <aside class="side-column">
+        <section id="profileCard" class="card hidden">
+          <h2>User profile</h2>
+          <form id="profileForm">
+            <div class="form-grid">
+              <div class="field">
+                <label for="profileDiet">Diet</label>
+                <select id="profileDiet">
+                  <option value="veg">veg</option>
+                  <option value="jain">jain</option>
+                  <option value="eggetarian">eggetarian</option>
+                  <option value="nonveg">nonveg</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="profileCity">City</label>
+                <select id="profileCity">
+                  <option>Bengaluru</option>
+                  <option>Mumbai</option>
+                  <option>Delhi</option>
+                  <option>Hyderabad</option>
+                  <option>Chennai</option>
+                  <option>Pune</option>
+                </select>
+              </div>
+              <div class="field full">
+                <label>Allergens</label>
+                <div id="profileAllergens" class="checkbox-grid"></div>
+              </div>
+              <div class="field">
+                <label for="profileBudget">Budget</label>
+                <input id="profileBudget" type="number" min="0" step="1">
+              </div>
+              <div class="field full">
+                <label for="profileAddress">Delivery address</label>
+                <textarea id="profileAddress"></textarea>
+              </div>
+            </div>
+            <button id="profileSave" class="btn primary block" type="submit" style="margin-top:12px">Save profile</button>
+            <div id="profileStatus" class="status-line"></div>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2>Cart</h2>
+          <button id="refreshCart" class="btn small" type="button">Refresh</button>
+          <div id="cartStatus" class="status-line"></div>
+          <div id="cartList" class="cart-list"></div>
+          <div id="cartTotal" class="total"></div>
+        </section>
+
+        <section class="card">
+          <h2>Order preview</h2>
+          <button id="previewBtn" class="btn primary block" type="button">Preview order</button>
+          <div id="previewStatus" class="status-line"></div>
+          <div id="previewContent"></div>
+          <button id="confirmBtn" class="btn primary block hidden" type="button">Confirm order</button>
+        </section>
+
+        <section class="card">
+          <h2>Track order</h2>
+          <form id="trackForm" class="search-row">
+            <input id="orderId" type="text" placeholder="Order ID" aria-label="Order ID">
+            <button class="btn" type="submit">Track</button>
+          </form>
+          <button id="cancelBtn" class="btn danger block hidden" type="button">Cancel order</button>
+          <div id="orderStatus" class="status-line"></div>
+        </section>
+
+        <section class="card">
+          <h2>Genie chat</h2>
+          <div id="chatMessages" class="chat-messages"></div>
+          <form id="chatForm" class="chat-row">
+            <textarea id="chatInput" placeholder="Ask Genie"></textarea>
+            <button id="chatSend" class="btn primary" type="submit">Send</button>
+          </form>
+          <div id="chatStatus" class="status-line"></div>
+        </section>
+      </aside>
+    </main>
+  </section>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const TOKEN_KEY = "twiggy_genie_token";
+      const allergens = ["dairy","gluten","soy","peanut","tree_nut","egg","shellfish"];
+      let authMode = "login";
+      let sessionId = null;
+      let currentPreview = null;
+      let currentOrderId = null;
+      let currentCart = null;
+      let busy = false;
+
+      const $ = (id) => document.getElementById(id);
+      const appView = $("appView");
+      const authView = $("authView");
+
+      function textEl(tag, text, className) {
+        const node = document.createElement(tag);
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        if (className) node.className = className;
+        return node;
+      }
+
+      function clear(node) {
+        while (node.firstChild) node.removeChild(node.firstChild);
+      }
+
+      function notice(container, type, message) {
+        clear(container);
+        container.appendChild(textEl("div", message, "notice " + type));
+      }
+
+      function loading(container, message) {
+        clear(container);
+        const noticeNode = textEl("div", "", "notice info");
+        const spinner = textEl("span", "", "spinner");
+        noticeNode.appendChild(spinner);
+        noticeNode.appendChild(document.createTextNode(message || "Loading"));
+        container.appendChild(noticeNode);
+      }
+
+      function getToken() {
+        return localStorage.getItem(TOKEN_KEY);
+      }
+
+      function setToken(token) {
+        if (token) localStorage.setItem(TOKEN_KEY, token);
+        else localStorage.removeItem(TOKEN_KEY);
+      }
+
+      async function api(path, options = {}) {
+        const headers = Object.assign({}, options.headers || {});
+        if (options.body !== undefined) headers["Content-Type"] = "application/json";
+        const token = getToken();
+        if (token) headers["Authorization"] = "Bearer " + token;
+
+        const response = await fetch(path, Object.assign({}, options, { headers }));
+        let data = null;
+        const contentType = response.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          data = await response.json();
+        } else {
+          data = await response.text();
+        }
+        if (!response.ok) {
+          const detail = data && typeof data === "object" ? data.detail : data;
+          throw new Error(detail ? String(detail) : "Request failed");
+        }
+        return data;
+      }
+
+      function buildAllergenCheckboxes(container, selected) {
+        clear(container);
+        const chosen = new Set(selected || []);
+        allergens.forEach((allergen) => {
+          const label = textEl("label", "", "check");
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.value = allergen;
+          input.checked = chosen.has(allergen);
+          label.appendChild(input);
+          label.appendChild(textEl("span", allergen));
+          container.appendChild(label);
+        });
+      }
+
+      function checkedAllergens(container) {
+        return Array.from(container.querySelectorAll('input[type="checkbox"]:checked')).map((input) => input.value);
+      }
+
+      function setAuthMode(mode) {
+        authMode = mode;
+        $("loginTab").classList.toggle("active", mode === "login");
+        $("signupTab").classList.toggle("active", mode === "signup");
+        $("signupFields").classList.toggle("hidden", mode !== "signup");
+        $("authPassword").autocomplete = mode === "signup" ? "new-password" : "current-password";
+        $("authSubmit").textContent = mode === "signup" ? "Create account" : "Login";
+      }
+
+      $("loginTab").addEventListener("click", () => setAuthMode("login"));
+      $("signupTab").addEventListener("click", () => setAuthMode("signup"));
+
+      $("authForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const submit = $("authSubmit");
+        submit.disabled = true;
+        loading($("authStatus"), authMode === "signup" ? "Creating account" : "Signing in");
+        try {
+          const payload = {
+            email: $("authEmail").value.trim(),
+            password: $("authPassword").value
+          };
+          let result;
+          if (authMode === "signup") {
+            payload.diet = $("signupDiet").value;
+            payload.allergens = checkedAllergens($("signupAllergens"));
+            payload.city = $("signupCity").value;
+            payload.budget = Number($("signupBudget").value);
+            result = await api("/api/auth/signup", { method:"POST", body: JSON.stringify(payload) });
+          } else {
+            result = await api("/api/auth/login", { method:"POST", body: JSON.stringify(payload) });
+          }
+          if (!result || !result.token) throw new Error("The server did not return a token");
+          setToken(result.token);
+          notice($("authStatus"), "success", authMode === "signup" ? "Account created" : "Login successful");
+          await enterApp();
+        } catch (error) {
+          notice($("authStatus"), "error", error.message);
+        } finally {
+          submit.disabled = false;
+        }
+      });
+
+      async function enterApp() {
+        authView.classList.add("hidden");
+        appView.classList.remove("hidden");
+        await Promise.all([loadProfile(), refreshCart(), searchRestaurants()]);
+      }
+
+      $("logoutBtn").addEventListener("click", () => {
+        setToken(null);
+        currentPreview = null;
+        currentCart = null;
+        currentOrderId = null;
+        authView.classList.remove("hidden");
+        appView.classList.add("hidden");
+        $("authPassword").value = "";
+        setAuthMode("login");
+      });
+
+      async function loadProfile() {
+        loading($("profileStatus"), "Loading profile");
+        try {
+          const profile = await api("/api/profile", { method:"GET" });
+          $("profileDiet").value = profile.diet || "veg";
+          $("profileCity").value = profile.city || "Bengaluru";
+          $("profileBudget").value = profile.budget != null ? profile.budget : "";
+          $("profileAddress").value = profile.address || "";
+          buildAllergenCheckboxes($("profileAllergens"), profile.allergens || []);
+          clear($("profileStatus"));
+        } catch (error) {
+          notice($("profileStatus"), "error", error.message);
+        }
+      }
+
+      $("profileToggle").addEventListener("click", () => {
+        const card = $("profileCard");
+        card.classList.toggle("hidden");
+        if (!card.classList.contains("hidden")) loadProfile();
+      });
+
+      $("profileForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const save = $("profileSave");
+        save.disabled = true;
+        loading($("profileStatus"), "Saving profile");
+        try {
+          const payload = {
+            diet: $("profileDiet").value,
+            allergens: checkedAllergens($("profileAllergens")),
+            city: $("profileCity").value,
+            budget: Number($("profileBudget").value),
+            address: $("profileAddress").value
+          };
+          await api("/api/profile", { method:"PUT", body: JSON.stringify(payload) });
+          notice($("profileStatus"), "success", "Profile saved");
+        } catch (error) {
+          notice($("profileStatus"), "error", error.message);
+        } finally {
+          save.disabled = false;
+        }
+      });
+
+      function firstArray(data) {
+        if (Array.isArray(data)) return data;
+        if (data && Array.isArray(data.restaurants)) return data.restaurants;
+        if (data && Array.isArray(data.results)) return data.results;
+        return [];
+      }
+
+      async function searchRestaurants() {
+        loading($("searchStatus"), "Searching restaurants");
+        clear($("restaurantList"));
+        try {
+          const dishName = $("dishSearch").value.trim();
+          const path = "/api/restaurants" + (dishName ? "?dish_name=" + encodeURIComponent(dishName) : "");
+          const data = await api(path, { method:"GET" });
+          const restaurants = firstArray(data);
+          clear($("searchStatus"));
+          if (!restaurants.length) {
+            notice($("searchStatus"), "info", "No restaurants found");
+            return;
+          }
+          restaurants.forEach((restaurant) => {
+            const id = restaurant.id || restaurant.restaurant_id;
+            const name = restaurant.name || restaurant.restaurant_name || "Restaurant";
+            const city = restaurant.city;
+            const isOpen = restaurant.is_open !== false;
+            const node = textEl("div", "", "restaurant");
+            node.dataset.restaurantId = id != null ? String(id) : "";
+            const title = textEl("div", "", "title-row");
+            title.appendChild(textEl("h3", name));
+            title.appendChild(textEl("span", isOpen ? "Open" : "Closed", "pill " + (isOpen ? "" : "closed")));
+            node.appendChild(title);
+            if (city) node.appendChild(textEl("div", city, "muted"));
+            node.addEventListener("click", () => loadMenu(id, name));
+            $("restaurantList").appendChild(node);
+          });
+        } catch (error) {
+          notice($("searchStatus"), "error", error.message);
+        }
+      }
+
+      $("searchForm").addEventListener("submit", (event) => {
+        event.preventDefault();
+        searchRestaurants();
+      });
+
+      async function loadMenu(id, name) {
+        if (id == null || id === "") {
+          notice($("menuStatus"), "error", "Restaurant ID is missing");
+          return;
+        }
+        Array.from($("restaurantList").querySelectorAll(".restaurant")).forEach((node) => {
+          node.classList.toggle("selected", node.dataset.restaurantId === String(id));
+        });
+        $("menuCard").classList.remove("hidden");
+        $("menuTitle").textContent = name || "Menu";
+        loading($("menuStatus"), "Loading menu");
+        clear($("menuList"));
+        try {
+          const data = await api("/api/restaurants/" + encodeURIComponent(id) + "/menu", { method:"GET" });
+          const dishes = Array.isArray(data) ? data : (data && (data.dishes || data.menu));
+          clear($("menuStatus"));
+          if (!Array.isArray(dishes) || !dishes.length) {
+            notice($("menuStatus"), "info", "No dishes available");
+            return;
+          }
+          dishes.forEach((dish) => renderDish(dish));
+        } catch (error) {
+          notice($("menuStatus"), "error", error.message);
+        }
+      }
+
+      function renderDish(dish) {
+        const id = dish.id || dish.dish_id;
+        const name = dish.name || dish.dish_name || "Dish";
+        const price = dish.price ?? dish.unit_price;
+        const row = textEl("div", "", "dish");
+        const details = textEl("div", "", "");
+        details.appendChild(textEl("div", name, "dish-name"));
+        if (price != null) details.appendChild(textEl("div", "\u20b9" + String(price), "muted"));
+        row.appendChild(details);
+
+        const actions = textEl("div", "", "dish-actions");
+        const qty = document.createElement("input");
+        qty.type = "number";
+        qty.min = "1";
+        qty.step = "1";
+        qty.value = "1";
+        qty.setAttribute("aria-label", "Quantity");
+        const add = textEl("button", "Add", "btn small primary");
+        add.type = "button";
+        add.disabled = id == null;
+        add.addEventListener("click", async () => {
+          const quantity = Number(qty.value);
+          if (!Number.isInteger(quantity) || quantity < 1) {
+            notice($("menuStatus"), "error", "Quantity must be a positive whole number");
+            return;
+          }
+          await updateCart(id, quantity, "Adding item");
+        });
+        actions.appendChild(qty);
+        actions.appendChild(add);
+        row.appendChild(actions);
+        $("menuList").appendChild(row);
+      }
+
+      $("closeMenu").addEventListener("click", () => {
+        $("menuCard").classList.add("hidden");
+        Array.from($("restaurantList").querySelectorAll(".restaurant")).forEach((node) => node.classList.remove("selected"));
+      });
+
+      async function updateCart(dishId, quantity, loadingText) {
+        loading($("cartStatus"), loadingText || "Updating cart");
+        try {
+          await api("/api/cart/items", {
+            method:"POST",
+            body: JSON.stringify({ dish_id: dishId, quantity: quantity })
+          });
+          await refreshCart();
+          notice($("cartStatus"), "success", quantity === 0 ? "Item removed" : "Cart updated");
+          clearPreview();
+        } catch (error) {
+          notice($("cartStatus"), "error", error.message);
+        }
+      }
+
+      async function refreshCart() {
+        loading($("cartStatus"), "Loading cart");
+        try {
+          const data = await api("/api/cart", { method:"GET" });
+          currentCart = data;
+          renderCart(data);
+          clear($("cartStatus"));
+        } catch (error) {
+          notice($("cartStatus"), "error", error.message);
+        }
+      }
+
+      $("refreshCart").addEventListener("click", refreshCart);
+
+      function cartItems(data) {
+        if (Array.isArray(data)) return data;
+        if (data && Array.isArray(data.items)) return data.items;
+        if (data && Array.isArray(data.cart)) return data.cart;
+        return [];
+      }
+
+      function cartTotal(data) {
+        if (data && data.total != null) return data.total;
+        if (data && data.cart_total != null) return data.cart_total;
+        return cartItems(data).reduce((sum, item) => {
+          const quantity = Number(item.quantity || 0);
+          const price = Number(item.unit_price ?? item.price ?? 0);
+          return sum + quantity * price;
+        }, 0);
+      }
+
+      function renderCart(data) {
+        clear($("cartList"));
+        const items = cartItems(data);
+        if (!items.length) {
+          $("cartList").appendChild(textEl("div", "Your cart is empty", "muted"));
+        } else {
+          items.forEach((item) => {
+            const dishId = item.dish_id || item.id;
+            const name = item.name || item.dish_name || "Item";
+            const quantity = item.quantity != null ? item.quantity : 1;
+            const unitPrice = item.unit_price ?? item.price;
+            const row = textEl("div", "", "cart-item");
+            const detail = textEl("div", "", "");
+            detail.appendChild(textEl("div", name));
+            if (unitPrice != null) detail.appendChild(textEl("div", "\u20b9" + String(unitPrice) + " each", "muted"));
+            row.appendChild(detail);
+
+            const controls = textEl("div", "", "cart-controls");
+            const qty = document.createElement("input");
+            qty.type = "number";
+            qty.min = "1";
+            qty.step = "1";
+            qty.value = String(quantity);
+            qty.setAttribute("aria-label", "Cart quantity");
+            const update = textEl("button", "Update", "btn small");
+            update.type = "button";
+            update.addEventListener("click", async () => {
+              const nextQuantity = Number(qty.value);
+              if (!Number.isInteger(nextQuantity) || nextQuantity < 1) {
+                notice($("cartStatus"), "error", "Quantity must be a positive whole number");
+                return;
+              }
+              await updateCart(dishId, nextQuantity, "Updating quantity");
+            });
+            const remove = textEl("button", "Remove", "btn small danger");
+            remove.type = "button";
+            remove.addEventListener("click", () => updateCart(dishId, 0, "Removing item"));
+            controls.appendChild(qty);
+            controls.appendChild(update);
+            controls.appendChild(remove);
+            row.appendChild(controls);
+            $("cartList").appendChild(row);
+          });
+        }
+        const total = textEl("span", "Total");
+        const amount = textEl("span", "\u20b9" + String(cartTotal(data)));
+        clear($("cartTotal"));
+        $("cartTotal").appendChild(total);
+        $("cartTotal").appendChild(amount);
+      }
+
+      function clearPreview() {
+        currentPreview = null;
+        clear($("previewContent"));
+        $("confirmBtn").classList.add("hidden");
+        $("confirmBtn").textContent = "Confirm order";
+        clear($("previewStatus"));
+      }
+
+      $("previewBtn").addEventListener("click", async () => {
+        clearPreview();
+        loading($("previewStatus"), "Preparing preview");
+        $("previewBtn").disabled = true;
+        try {
+          const preview = await api("/api/orders/preview", { method:"POST" });
+          currentPreview = preview;
+          renderPreview(preview);
+          notice($("previewStatus"), "success", "Preview ready");
+        } catch (error) {
+          notice($("previewStatus"), "error", error.message);
+        } finally {
+          $("previewBtn").disabled = false;
+        }
+      });
+
+      function receiptPassed(receipt, section) {
+        if (!receipt || !receipt[section]) return null;
+        if (typeof receipt[section].passed === "boolean") return receipt[section].passed;
+        if (typeof receipt[section].within === "boolean") return receipt[section].within;
+        return null;
+      }
+
+      function renderPreview(preview) {
+        clear($("previewContent"));
+        const items = preview.items || preview.cart_items || [];
+        if (Array.isArray(items)) {
+          items.forEach((item) => {
+            const row = textEl("div", "", "receipt-item");
+            const name = item.name || "Item";
+            const quantity = item.quantity != null ? item.quantity : 1;
+            const unitPrice = item.unit_price != null ? item.unit_price : item.price;
+            row.appendChild(textEl("span", name + " x " + String(quantity)));
+            row.appendChild(textEl("span", unitPrice != null ? "\u20b9" + String(unitPrice * quantity) : ""));
+            $("previewContent").appendChild(row);
+          });
+        }
+
+        const totalRow = textEl("div", "", "total");
+        totalRow.appendChild(textEl("span", "Total"));
+        totalRow.appendChild(textEl("span", "\u20b9" + String(preview.total != null ? preview.total : "")));
+        $("previewContent").appendChild(totalRow);
+
+        if (preview.eta_minutes != null) {
+          $("previewContent").appendChild(textEl("div", "ETA: " + String(preview.eta_minutes) + " minutes", "muted"));
+        }
+
+        const receipt = preview.safety_receipt;
+        if (receipt) {
+          const grid = textEl("div", "", "receipt-grid");
+          const entries = [
+            ["Allergens", receiptPassed(receipt, "allergens"), receipt.allergens && receipt.allergens.names],
+            ["Diet", receiptPassed(receipt, "diet"), receipt.diet && receipt.diet.profile],
+            ["Budget", receiptPassed(receipt, "budget"), receipt.budget && (receipt.budget.within ? "Within budget" : "Over budget warning")],
+            ["Restaurant open", receiptPassed(receipt, "restaurant_open"), null]
+          ];
+          entries.forEach(([label, passed, detail]) => {
+            const row = textEl("div", "", "receipt-item " + (passed === false ? "fail" : "pass"));
+            row.appendChild(textEl("span", label));
+            const valueParts = [];
+            if (passed !== null) valueParts.push(passed ? "Passed" : "Failed");
+            if (Array.isArray(detail) && detail.length) valueParts.push(detail.join(", "));
+            else if (detail != null && typeof detail === "string") valueParts.push(detail);
+            row.appendChild(textEl("span", valueParts.join(" - ") || "Checked"));
+            grid.appendChild(row);
+          });
+          $("previewContent").appendChild(grid);
+        }
+
+        if (preview.confirmation_id) {
+          $("confirmBtn").classList.remove("hidden");
+          $("confirmBtn").textContent = preview.step === 2 ? "Confirm order again" : "Confirm order";
+        }
+      }
+
+      $("confirmBtn").addEventListener("click", async () => {
+        if (!currentPreview || !currentPreview.confirmation_id) {
+          notice($("previewStatus"), "error", "Preview is missing a confirmation ID");
+          return;
+        }
+        $("confirmBtn").disabled = true;
+        loading($("previewStatus"), "Placing order");
+        try {
+          const result = await api("/api/orders", {
+            method:"POST",
+            body: JSON.stringify({ confirmation_id: currentPreview.confirmation_id })
+          });
+          if (result.status === "second_confirmation_required" && result.preview) {
+            currentPreview = result.preview;
+            renderPreview(result.preview);
+            notice($("previewStatus"), "warning", "Second confirmation is required");
+          } else if (result.status === "placed") {
+            currentOrderId = result.order_id != null ? String(result.order_id) : null;
+            if (currentOrderId) $("orderId").value = currentOrderId;
+            $("confirmBtn").classList.add("hidden");
+            notice($("previewStatus"), "success", "Order placed" + (currentOrderId ? " - ID " + currentOrderId : "") + (result.eta_minutes != null ? " - ETA " + String(result.eta_minutes) + " minutes" : ""));
+            await refreshCart();
+          } else {
+            notice($("previewStatus"), "info", "Server response: " + String(result.status || "unknown"));
+          }
+        } catch (error) {
+          notice($("previewStatus"), "error", error.message);
+        } finally {
+          $("confirmBtn").disabled = false;
+        }
+      });
+
+      $("trackForm").addEventListener("submit", (event) => {
+        event.preventDefault();
+        trackOrder();
+      });
+
+      async function trackOrder() {
+        const id = $("orderId").value.trim();
+        if (!id) {
+          notice($("orderStatus"), "error", "Enter an order ID");
+          return;
+        }
+        currentOrderId = id;
+        loading($("orderStatus"), "Loading order");
+        try {
+          const order = await api("/api/orders/" + encodeURIComponent(id), { method:"GET" });
+          clear($("orderStatus"));
+          const status = order.status || "unknown";
+          const eta = order.eta_minutes != null ? " - ETA " + String(order.eta_minutes) + " minutes" : "";
+          const total = order.total != null ? " - Total \u20b9" + String(order.total) : "";
+          notice($("orderStatus"), "success", "Status: " + String(status) + eta + total);
+          const cancellable = status === "PLACED" || status === "ACCEPTED";
+          $("cancelBtn").classList.toggle("hidden", !cancellable);
+        } catch (error) {
+          $("cancelBtn").classList.add("hidden");
+          notice($("orderStatus"), "error", error.message);
+        }
+      }
+
+      $("cancelBtn").addEventListener("click", async () => {
+        if (!currentOrderId) {
+          notice($("orderStatus"), "error", "Track an order before cancelling");
+          return;
+        }
+        $("cancelBtn").disabled = true;
+        loading($("orderStatus"), "Cancelling order");
+        try {
+          const result = await api("/api/orders/" + encodeURIComponent(currentOrderId) + "/cancel", {
+            method:"POST"
+          });
+          notice($("orderStatus"), "success", "Order " + String(result.order_id || currentOrderId) + " status: " + String(result.status || "cancelled"));
+          $("cancelBtn").classList.add("hidden");
+        } catch (error) {
+          notice($("orderStatus"), "error", error.message);
+        } finally {
+          $("cancelBtn").disabled = false;
+        }
+      });
+
+      function appendChatMessage(role, message) {
+        const node = textEl("div", message, "message " + role);
+        $("chatMessages").appendChild(node);
+        $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+      }
+
+      function appendToolTrace(trace) {
+        if (!trace || typeof trace !== "object") return;
+        const node = textEl("div", "", "trace");
+        node.appendChild(textEl("div", "Tool: " + String(trace.name || "unknown"), "trace-title"));
+        node.appendChild(textEl("div", "Arguments: " + JSON.stringify(trace.arguments != null ? trace.arguments : {})));
+        node.appendChild(textEl("div", "OK: " + String(Boolean(trace.ok))));
+        if (trace.duration_ms != null) node.appendChild(textEl("div", "Duration: " + String(trace.duration_ms) + " ms"));
+        if (trace.summary) node.appendChild(textEl("div", String(trace.summary)));
+        $("chatMessages").appendChild(node);
+        $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+      }
+
+      $("chatForm").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = $("chatInput").value.trim();
+        if (!message) return;
+        appendChatMessage("user", message);
+        $("chatInput").value = "";
+        $("chatSend").disabled = true;
+        loading($("chatStatus"), "Genie is thinking");
+        try {
+          const payload = { message: message };
+          if (sessionId) payload.session_id = sessionId;
+          const result = await api("/api/chat", { method:"POST", body: JSON.stringify(payload) });
+          sessionId = result.session_id || sessionId;
+          appendChatMessage("assistant", result.reply || "No reply");
+          if (Array.isArray(result.tool_calls)) result.tool_calls.forEach(appendToolTrace);
+          if (result.cart !== undefined) {
+            currentCart = result.cart;
+            renderCart(result.cart);
+          }
+          if (result.preview) {
+            currentPreview = result.preview;
+            renderPreview(result.preview);
+          }
+          if (result.order) {
+            if (result.order.order_id != null) {
+              currentOrderId = String(result.order.order_id);
+              $("orderId").value = currentOrderId;
+            }
+          }
+          clear($("chatStatus"));
+        } catch (error) {
+          notice($("chatStatus"), "error", error.message);
+        } finally {
+          $("chatSend").disabled = false;
+        }
+      });
+
+      buildAllergenCheckboxes($("signupAllergens"), []);
+      buildAllergenCheckboxes($("profileAllergens"), []);
+
+      if (getToken()) {
+        enterApp().catch((error) => {
+          setToken(null);
+          authView.classList.remove("hidden");
+          appView.classList.add("hidden");
+          notice($("authStatus"), "error", error.message);
+        });
+      } else {
+        setAuthMode("login");
+      }
+    })();
+  </script>
+</body>
+</html>
