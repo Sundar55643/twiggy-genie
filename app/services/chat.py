@@ -43,6 +43,7 @@ from app.services.restaurant_search import (
 
 logger = logging.getLogger(__name__)
 
+LLM_REQUEST_TIMEOUT_SECONDS = 60
 MAX_TOOL_CALLS_PER_MESSAGE = 8
 MAX_HISTORY_MESSAGES = 40
 MAX_MODEL_RESTAURANTS = 8
@@ -194,7 +195,9 @@ def _request_completion(
 
     for attempt in range(2):
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(
+                request, timeout=LLM_REQUEST_TIMEOUT_SECONDS
+            ) as response:
                 body = response.read()
         except urllib.error.HTTPError as exc:
             logger.warning("llm_provider_http_error status=%d", exc.code)

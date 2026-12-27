@@ -609,6 +609,36 @@ def test_llm_client_retries_a_rate_limit_once(monkeypatch) -> None:
     assert result == {"role": "assistant", "content": "Hello"}
 
 
+def test_llm_client_uses_configured_request_timeout(monkeypatch) -> None:
+    import app.services.chat as chat_service
+    from app.config import LLMConfiguration
+
+    response_body = json.dumps(
+        {"choices": [{"message": {"role": "assistant", "content": "Hello"}}]}
+    ).encode()
+    timeouts: list[float] = []
+
+    def fake_urlopen(request, timeout):
+        del request
+        timeouts.append(timeout)
+        return BytesIO(response_body)
+
+    monkeypatch.setattr(chat_service.urllib.request, "urlopen", fake_urlopen)
+    result = chat_service._request_completion(
+        LLMConfiguration(
+            base_url="https://llm.example.invalid/v1",
+            api_key="test-key",
+            model="test-model",
+        ),
+        messages=[],
+        tools=[],
+    )
+
+    assert chat_service.LLM_REQUEST_TIMEOUT_SECONDS == 60
+    assert timeouts == [60]
+    assert result == {"role": "assistant", "content": "Hello"}
+
+
 def test_llm_http_error_logs_only_status(monkeypatch, caplog) -> None:
     from urllib.error import HTTPError
 
