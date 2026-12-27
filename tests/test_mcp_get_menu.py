@@ -328,7 +328,7 @@ async def test_get_menu_tool_is_registered_with_only_restaurant_id() -> None:
     tools = {tool.name: tool for tool in await server.list_tools()}
     assert set(tools) == {
         "search_restaurants", "get_menu", "add_to_cart", "view_cart",
-        "preview_order", "place_order",
+        "preview_order", "place_order", "track_order", "cancel_order",
     }
     input_schema = tools["get_menu"].input_schema
     assert set(input_schema["properties"]) == {"restaurant_id"}
@@ -344,7 +344,7 @@ async def test_mcp_get_menu_registration_auth_and_user_isolation() -> None:
     assert "get_menu" in names
     assert names == {
         "search_restaurants", "get_menu", "add_to_cart", "view_cart",
-        "preview_order", "place_order",
+        "preview_order", "place_order", "track_order", "cancel_order",
     }
 
     async with (

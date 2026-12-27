@@ -192,6 +192,41 @@ _RESET_CART = text(
     """
 )
 
+_GET_ORDER_STATUS = text(
+    """
+    SELECT
+        id AS order_id,
+        CASE
+            WHEN cancelled_at IS NOT NULL THEN 'CANCELLED'
+            WHEN NOW() < placed_at + INTERVAL '1 minute' THEN 'PLACED'
+            WHEN NOW() < placed_at + INTERVAL '2 minutes' THEN 'ACCEPTED'
+            WHEN NOW() < placed_at + GREATEST(prep_minutes, 3) * INTERVAL '1 minute'
+                THEN 'PREPARING'
+            WHEN NOW() < placed_at
+                + GREATEST(eta_minutes, GREATEST(prep_minutes, 3) + 1) * INTERVAL '1 minute'
+                THEN 'OUT_FOR_DELIVERY'
+            ELSE 'DELIVERED'
+        END AS status,
+        total,
+        eta_minutes,
+        placed_at
+    FROM orders
+    WHERE id = :order_id AND user_id = :user_id
+    """
+)
+
+_CANCEL_ORDER = text(
+    """
+    UPDATE orders
+    SET cancelled_at = NOW()
+    WHERE id = :order_id
+      AND user_id = :user_id
+      AND cancelled_at IS NULL
+      AND NOW() < placed_at + INTERVAL '2 minutes'
+    RETURNING id AS order_id
+    """
+)
+
 
 def get_order_profile(session: Session, user_id: int) -> Mapping[str, Any] | None:
     return session.execute(_ORDER_PROFILE, {"user_id": user_id}).mappings().one_or_none()
@@ -337,3 +372,20 @@ def create_order_items(
 def clear_cart(session: Session, user_id: int) -> None:
     session.execute(_CLEAR_CART, {"user_id": user_id})
     session.execute(_RESET_CART, {"user_id": user_id})
+
+
+def get_order_status(
+    session: Session, *, order_id: int, user_id: int
+) -> Mapping[str, Any] | None:
+    return session.execute(
+        _GET_ORDER_STATUS, {"order_id": order_id, "user_id": user_id}
+    ).mappings().one_or_none()
+
+
+def cancel_order_if_allowed(
+    session: Session, *, order_id: int, user_id: int
+) -> bool:
+    row = session.execute(
+        _CANCEL_ORDER, {"order_id": order_id, "user_id": user_id}
+    ).mappings().one_or_none()
+    return row is not None

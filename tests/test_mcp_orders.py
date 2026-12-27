@@ -19,7 +19,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.main import create_app
 from app.mcp_server.auth import hash_bearer_token
 from app.schemas.orders import PlaceOrderInput
-from app.services.orders import OrderRejectedError, place_order, preview_order
+from app.services.orders import (
+    OrderNotFoundError,
+    OrderRejectedError,
+    cancel_order,
+    place_order,
+    preview_order,
+    track_order,
+)
 
 
 class _Mappings:
@@ -123,6 +130,7 @@ def _dish(
 
 class _Backend:
     def __init__(self) -> None:
+        self.now = datetime.now(UTC)
         self.profiles: dict[int, dict[str, Any]] = {80: _profile(), 81: _profile()}
         self.carts: dict[int, dict[str, Any]] = {80: {"restaurant_id": "R001", "version": 3}}
         self.items: dict[int, list[dict[str, Any]]] = {
@@ -201,6 +209,47 @@ class _Session:
             if confirmation is None or confirmation["user_id"] != parameters["user_id"]:
                 return _Result()
             return _Result(rows=[confirmation])
+        if "FROM orders" in sql:
+            order = next(
+                (
+                    row
+                    for row in self.backend.orders
+                    if row["id"] == parameters["order_id"]
+                    and row["user_id"] == parameters["user_id"]
+                ),
+                None,
+            )
+            if order is None:
+                return _Result()
+            return _Result(
+                rows=[
+                    {
+                        "order_id": order["id"],
+                        "status": _derived_order_status(order, self.backend.now),
+                        "total": order["total"],
+                        "eta_minutes": order["eta_minutes"],
+                        "placed_at": order["placed_at"],
+                    }
+                ]
+            )
+        if "UPDATE orders" in sql:
+            order = next(
+                (
+                    row
+                    for row in self.backend.orders
+                    if row["id"] == parameters["order_id"]
+                    and row["user_id"] == parameters["user_id"]
+                ),
+                None,
+            )
+            if (
+                order is None
+                or order["cancelled_at"] is not None
+                or self.backend.now >= order["placed_at"] + timedelta(minutes=2)
+            ):
+                return _Result()
+            order["cancelled_at"] = self.backend.now
+            return _Result(rows=[{"order_id": order["id"]}])
         if "INSERT INTO confirmations" in sql:
             confirmation_id = str(uuid4())
             confirmation = {
@@ -231,7 +280,14 @@ class _Session:
             return _Result(rows=[{"id": row["id"]}])
         if "INSERT INTO orders" in sql:
             order_id = len(self.backend.orders) + 100
-            self.backend.orders.append({"id": order_id, **parameters})
+            self.backend.orders.append(
+                {
+                    "id": order_id,
+                    **parameters,
+                    "placed_at": self.backend.now,
+                    "cancelled_at": None,
+                }
+            )
             return _Result(scalar=order_id)
         if "INSERT INTO order_items" in sql:
             if self.backend.fail_order_item:
@@ -265,6 +321,54 @@ def _place(backend: _Backend, confirmation_id: str, user_id: int = 80):
     return place_order(
         _Session(backend), user_id=user_id, confirmation_id=confirmation_id  # type: ignore[arg-type]
     )
+
+
+def _order_record(
+    backend: _Backend,
+    *,
+    order_id: int = 120,
+    user_id: int = 80,
+    elapsed_minutes: int = 0,
+    prep_minutes: int = 10,
+    eta_minutes: int = 20,
+    cancelled_at: datetime | None = None,
+) -> dict[str, Any]:
+    order = {
+        "id": order_id,
+        "user_id": user_id,
+        "total": 400,
+        "prep_minutes": prep_minutes,
+        "eta_minutes": eta_minutes,
+        "placed_at": backend.now - timedelta(minutes=elapsed_minutes),
+        "cancelled_at": cancelled_at,
+    }
+    backend.orders.append(order)
+    return order
+
+
+def _derived_order_status(order: Mapping[str, Any], now: datetime) -> str:
+    if order["cancelled_at"] is not None:
+        return "CANCELLED"
+    elapsed = now - order["placed_at"]
+    out_for_delivery_at = max(int(order["prep_minutes"]), 3)
+    delivered_at = max(int(order["eta_minutes"]), out_for_delivery_at + 1)
+    if elapsed < timedelta(minutes=1):
+        return "PLACED"
+    if elapsed < timedelta(minutes=2):
+        return "ACCEPTED"
+    if elapsed < timedelta(minutes=out_for_delivery_at):
+        return "PREPARING"
+    if elapsed < timedelta(minutes=delivered_at):
+        return "OUT_FOR_DELIVERY"
+    return "DELIVERED"
+
+
+def _track(backend: _Backend, order_id: int, user_id: int = 80):
+    return track_order(_Session(backend), user_id=user_id, order_id=order_id)  # type: ignore[arg-type]
+
+
+def _cancel(backend: _Backend, order_id: int, user_id: int = 80):
+    return cancel_order(_Session(backend), user_id=user_id, order_id=order_id)  # type: ignore[arg-type]
 
 
 def test_preview_creates_complete_safe_preview_and_sql_expiry() -> None:
@@ -410,6 +514,111 @@ def test_confirmation_mismatch_is_rejected_before_mutation() -> None:
     assert backend.items[80][0]["quantity"] == 2
 
 
+@pytest.mark.parametrize(
+    ("prep_minutes", "eta_minutes", "out_at", "delivered_at"),
+    [
+        (1, 1, 3, 4),
+        (2, 2, 3, 4),
+        (1, 5, 3, 5),
+        (5, 5, 5, 6),
+        (10, 20, 10, 20),
+    ],
+)
+def test_track_order_status_boundaries_are_ordered_and_reachable(
+    prep_minutes: int,
+    eta_minutes: int,
+    out_at: int,
+    delivered_at: int,
+) -> None:
+    backend = _Backend()
+    order = _order_record(
+        backend, prep_minutes=prep_minutes, eta_minutes=eta_minutes
+    )
+    expected_at_boundaries = [
+        (0, "PLACED"),
+        (1, "ACCEPTED"),
+        (2, "PREPARING"),
+        (out_at, "OUT_FOR_DELIVERY"),
+        (delivered_at, "DELIVERED"),
+    ]
+
+    for elapsed_minutes, expected_status in expected_at_boundaries:
+        backend.now = order["placed_at"] + timedelta(minutes=elapsed_minutes)
+        result = _track(backend, order["id"])
+        assert result.order_id == order["id"]
+        assert result.status == expected_status
+        assert result.total == order["total"]
+        assert result.eta_minutes == eta_minutes
+        assert result.placed_at == order["placed_at"]
+
+
+def test_track_cancelled_order_reports_cancelled_status() -> None:
+    backend = _Backend()
+    order = _order_record(backend, cancelled_at=backend.now)
+
+    assert _track(backend, order["id"]).status == "CANCELLED"
+
+
+@pytest.mark.parametrize(
+    ("elapsed_minutes", "prep_minutes", "eta_minutes"),
+    [(0, 10, 20), (1, 10, 20), (1, 1, 1)],
+)
+def test_cancel_order_succeeds_only_while_placed_or_accepted(
+    elapsed_minutes: int, prep_minutes: int, eta_minutes: int
+) -> None:
+    backend = _Backend()
+    order = _order_record(
+        backend, prep_minutes=prep_minutes, eta_minutes=eta_minutes
+    )
+    backend.now = order["placed_at"] + timedelta(minutes=elapsed_minutes)
+
+    result = _cancel(backend, order["id"])
+
+    assert result.order_id == order["id"]
+    assert result.status == "CANCELLED"
+    assert backend.orders[0]["cancelled_at"] == backend.now
+
+
+@pytest.mark.parametrize(
+    ("elapsed_minutes", "expected_status"),
+    [(2, "PREPARING"), (10, "OUT_FOR_DELIVERY"), (20, "DELIVERED")],
+)
+def test_cancel_order_rejects_non_cancellable_statuses(
+    elapsed_minutes: int, expected_status: str
+) -> None:
+    backend = _Backend()
+    order = _order_record(backend)
+    backend.now = order["placed_at"] + timedelta(minutes=elapsed_minutes)
+
+    with pytest.raises(OrderRejectedError, match=expected_status):
+        _cancel(backend, order["id"])
+
+    assert order["cancelled_at"] is None
+
+
+def test_cancel_order_rejects_order_after_fallback_delivery_boundary() -> None:
+    backend = _Backend()
+    order = _order_record(backend, prep_minutes=1, eta_minutes=1)
+    backend.now = order["placed_at"] + timedelta(minutes=4)
+
+    with pytest.raises(OrderRejectedError, match="DELIVERED"):
+        _cancel(backend, order["id"])
+
+    assert order["cancelled_at"] is None
+
+
+def test_tracking_and_cancellation_hide_another_users_order() -> None:
+    backend = _Backend()
+    order = _order_record(backend, user_id=80)
+
+    with pytest.raises(OrderNotFoundError, match="Order not found"):
+        _track(backend, order["id"], user_id=81)
+    with pytest.raises(OrderNotFoundError, match="Order not found"):
+        _cancel(backend, order["id"], user_id=81)
+
+    assert order["cancelled_at"] is None
+
+
 def test_repository_sql_is_parameterized_and_confirmation_consume_is_conditional() -> None:
     backend = _Backend()
     preview = _preview(backend)
@@ -442,13 +651,15 @@ async def test_mcp_contract_authentication_and_two_user_isolation() -> None:
     tools = {tool.name: tool for tool in await server.list_tools()}
     assert set(tools) == {
         "search_restaurants", "get_menu", "add_to_cart", "view_cart",
-        "preview_order", "place_order",
+        "preview_order", "place_order", "track_order", "cancel_order",
     }
     assert tools["preview_order"].input_schema["properties"] == {}
     assert tools["preview_order"].input_schema.get("required", []) == []
     place_schema = tools["place_order"].input_schema
     assert set(place_schema["properties"]) == {"confirmation_id"}
     assert place_schema["required"] == ["confirmation_id"]
+    assert set(tools["track_order"].input_schema["properties"]) == {"order_id"}
+    assert set(tools["cancel_order"].input_schema["properties"]) == {"order_id"}
     with pytest.raises(ValidationError):
         PlaceOrderInput(confirmation_id=str(uuid4()), user_id=80)  # type: ignore[call-arg]
 
@@ -485,6 +696,131 @@ async def test_mcp_contract_authentication_and_two_user_isolation() -> None:
     assert "user_id" in place_response.text or "Only confirmation_id is accepted" in place_response.text
     assert "not valid for your account" in other_user_response.text
     assert backend.orders == []
+
+
+@pytest.mark.asyncio
+async def test_mcp_tracking_and_cancellation_are_authenticated_and_user_scoped() -> None:
+    backend = _Backend()
+    order = _order_record(backend)
+    server = MCPServer(name="order-lifecycle-test", version="test")
+    app = create_app(
+        database_url=None,
+        session_factory=_Factory(backend),
+        mcp_server=server,
+    )  # type: ignore[arg-type]
+    tools = {tool.name: tool for tool in await server.list_tools()}
+    for name in ("track_order", "cancel_order"):
+        assert set(tools[name].input_schema["properties"]) == {"order_id"}
+        assert tools[name].input_schema["required"] == ["order_id"]
+
+    async with (
+        _running_app(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://localhost:8000"
+        ) as client,
+    ):
+        unauthenticated = await client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "track_order",
+                    "arguments": {"order_id": order["id"]},
+                },
+            },
+        )
+        other_user_track = await client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "track_order",
+                    "arguments": {"order_id": order["id"]},
+                },
+            },
+            headers={"Authorization": "Bearer order-token-81"},
+        )
+        other_user_cancel = await client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "cancel_order",
+                    "arguments": {"order_id": order["id"]},
+                },
+            },
+            headers={"Authorization": "Bearer order-token-81"},
+        )
+        extra_track_argument = await client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {
+                    "name": "track_order",
+                    "arguments": {"order_id": order["id"], "user_id": 80},
+                },
+            },
+            headers={"Authorization": "Bearer order-token-80"},
+        )
+        extra_cancel_argument = await client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {
+                    "name": "cancel_order",
+                    "arguments": {"order_id": order["id"], "user_id": 80},
+                },
+            },
+            headers={"Authorization": "Bearer order-token-80"},
+        )
+        owner_track = await client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "track_order",
+                    "arguments": {"order_id": order["id"]},
+                },
+            },
+            headers={"Authorization": "Bearer order-token-80"},
+        )
+        owner_cancel = await client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "cancel_order",
+                    "arguments": {"order_id": order["id"]},
+                },
+            },
+            headers={"Authorization": "Bearer order-token-80"},
+        )
+
+    assert unauthenticated.status_code == 401
+    assert "Order not found" in other_user_track.text
+    assert "Order not found" in other_user_cancel.text
+    assert "user_id" in extra_track_argument.text or "Only order_id is accepted" in extra_track_argument.text
+    assert "user_id" in extra_cancel_argument.text or "Only order_id is accepted" in extra_cancel_argument.text
+    assert _mcp_data(owner_track)["result"]["structuredContent"]["status"] == "PLACED"
+    assert _mcp_data(owner_cancel)["result"]["structuredContent"] == {
+        "order_id": order["id"],
+        "status": "CANCELLED",
+    }
+    assert backend.orders[0]["cancelled_at"] == backend.now
 
 
 @pytest.mark.asyncio

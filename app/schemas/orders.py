@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator
 
 
 class PreviewOrderInput(BaseModel):
@@ -91,3 +91,34 @@ PlaceOrderOutput = Annotated[
     PlacedOrderResult | SecondConfirmationRequiredResult,
     Field(discriminator="status"),
 ]
+
+
+class TrackOrderInput(BaseModel):
+    """The sole public argument accepted by track_order."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    order_id: StrictInt = Field(gt=0)
+
+
+class CancelOrderInput(BaseModel):
+    """The sole public argument accepted by cancel_order."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    order_id: StrictInt = Field(gt=0)
+
+
+class TrackOrderOutput(BaseModel):
+    order_id: int
+    status: Literal[
+        "PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"
+    ]
+    total: int
+    eta_minutes: int
+    placed_at: datetime
+
+
+class CancelOrderOutput(BaseModel):
+    order_id: int
+    status: Literal["CANCELLED"]

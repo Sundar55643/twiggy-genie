@@ -27,7 +27,15 @@ from starlette.middleware.authentication import AuthenticationMiddleware
 from starlette.types import Receive, Scope, Send
 
 from app.mcp_server.auth import DatabaseTokenVerifier, SessionFactoryProvider
-from app.schemas.orders import OrderPreview, PlaceOrderInput, PlaceOrderOutput
+from app.schemas.orders import (
+    CancelOrderInput,
+    CancelOrderOutput,
+    OrderPreview,
+    PlaceOrderInput,
+    PlaceOrderOutput,
+    TrackOrderInput,
+    TrackOrderOutput,
+)
 from app.schemas.restaurant_search import (
     AddToCartInput,
     AddToCartOutput,
@@ -37,9 +45,11 @@ from app.schemas.restaurant_search import (
     SearchRestaurantsOutput,
     ViewCartOutput,
 )
-from app.services.orders import OrderRejectedError
+from app.services.orders import OrderNotFoundError, OrderRejectedError
+from app.services.orders import cancel_order as run_cancel_order
 from app.services.orders import place_order as run_place_order
 from app.services.orders import preview_order as run_preview_order
+from app.services.orders import track_order as run_track_order
 from app.services.restaurant_search import SearchProfileMissingError
 from app.services.restaurant_search import add_to_cart as run_add_to_cart
 from app.services.restaurant_search import get_menu as run_get_menu
@@ -359,6 +369,104 @@ def create_mcp_asgi_app(
             raise ToolError(str(exc)) from None
         except (SQLAlchemyError, RuntimeError, ValueError):
             raise ToolError("Order placement is temporarily unavailable. Please try again.") from None
+
+    @server.tool(
+        name="track_order",
+        description=(
+            "Track an order belonging to the authenticated user. Status is derived from "
+            "placed_at and the order's ETA; another user's order is reported as not found."
+        ),
+        structured_output=True,
+    )
+    async def track_order(
+        order_id: Annotated[int, Field(gt=0, strict=True)],
+        context: Context,
+    ) -> TrackOrderOutput:
+        """Return the authenticated user's order status and delivery details."""
+        request_params = context.request_context.params or {}
+        raw_arguments = request_params.get("arguments")
+        if not isinstance(raw_arguments, Mapping) or set(raw_arguments) != {"order_id"}:
+            raise ToolError("Only order_id is accepted. Send that field only.")
+
+        access_token = get_access_token()
+        if access_token is None or access_token.subject is None:
+            raise ToolError("Authentication is required to track an order. Please retry with your bearer token.")
+        try:
+            user_id = int(access_token.subject)
+            if user_id <= 0:
+                raise ValueError
+        except ValueError:
+            raise ToolError("The authenticated user context is invalid. Please obtain a fresh bearer token.") from None
+
+        try:
+            order_input = TrackOrderInput(order_id=order_id)
+        except ValidationError:
+            raise ToolError("The order_id is invalid. Provide a positive order ID.") from None
+
+        def track_in_worker() -> TrackOrderOutput:
+            session_factory = session_factory_provider()
+            if session_factory is None:
+                raise RuntimeError("Database session factory is unavailable")
+            with session_factory() as session:
+                return run_track_order(
+                    session, user_id=user_id, order_id=order_input.order_id
+                )
+
+        try:
+            return await asyncio.to_thread(track_in_worker)
+        except OrderNotFoundError as exc:
+            raise ToolError(str(exc)) from None
+        except (SQLAlchemyError, RuntimeError, ValueError):
+            raise ToolError("Order tracking is temporarily unavailable. Please try again.") from None
+
+    @server.tool(
+        name="cancel_order",
+        description=(
+            "Cancel an order belonging to the authenticated user. Cancellation is allowed "
+            "only while its derived status is PLACED or ACCEPTED; otherwise track the order."
+        ),
+        structured_output=True,
+    )
+    async def cancel_order(
+        order_id: Annotated[int, Field(gt=0, strict=True)],
+        context: Context,
+    ) -> CancelOrderOutput:
+        """Cancel the authenticated user's order only if its current status allows it."""
+        request_params = context.request_context.params or {}
+        raw_arguments = request_params.get("arguments")
+        if not isinstance(raw_arguments, Mapping) or set(raw_arguments) != {"order_id"}:
+            raise ToolError("Only order_id is accepted. Send that field only.")
+
+        access_token = get_access_token()
+        if access_token is None or access_token.subject is None:
+            raise ToolError("Authentication is required to cancel an order. Please retry with your bearer token.")
+        try:
+            user_id = int(access_token.subject)
+            if user_id <= 0:
+                raise ValueError
+        except ValueError:
+            raise ToolError("The authenticated user context is invalid. Please obtain a fresh bearer token.") from None
+
+        try:
+            order_input = CancelOrderInput(order_id=order_id)
+        except ValidationError:
+            raise ToolError("The order_id is invalid. Provide a positive order ID.") from None
+
+        def cancel_in_worker() -> CancelOrderOutput:
+            session_factory = session_factory_provider()
+            if session_factory is None:
+                raise RuntimeError("Database session factory is unavailable")
+            with session_factory() as session:
+                return run_cancel_order(
+                    session, user_id=user_id, order_id=order_input.order_id
+                )
+
+        try:
+            return await asyncio.to_thread(cancel_in_worker)
+        except (OrderNotFoundError, OrderRejectedError) as exc:
+            raise ToolError(str(exc)) from None
+        except (SQLAlchemyError, RuntimeError, ValueError):
+            raise ToolError("Order cancellation is temporarily unavailable. Please try again.") from None
 
     # Starlette builds middleware in reverse so requests run in this order:
     # AuthenticationMiddleware -> AuthContextMiddleware -> RequireAuthMiddleware -> MCP.

@@ -17,6 +17,7 @@ from app.repositories import orders as order_repository
 from app.schemas.orders import (
     AllergenSafetyCheck,
     BudgetSafetyCheck,
+    CancelOrderOutput,
     DietSafetyCheck,
     OrderPreview,
     PlacedOrderResult,
@@ -25,6 +26,7 @@ from app.schemas.orders import (
     RestaurantOpenSafetyCheck,
     SafetyReceipt,
     SecondConfirmationRequiredResult,
+    TrackOrderOutput,
 )
 from app.services.restaurant_search import dish_exclusions
 
@@ -33,6 +35,10 @@ SECOND_CONFIRMATION_THRESHOLD = 2000
 
 class OrderRejectedError(LookupError):
     """A safe, user-facing rejection with no database implementation details."""
+
+
+class OrderNotFoundError(LookupError):
+    """The authenticated user cannot access an order with the requested ID."""
 
 
 def _reject(message: str) -> None:
@@ -309,3 +315,47 @@ def place_order(
         )
         order_repository.clear_cart(session, user_id)
         return PlacedOrderResult(status="placed", order_id=order_id, eta_minutes=eta)
+
+
+def track_order(
+    session: Session, *, user_id: int, order_id: int
+) -> TrackOrderOutput:
+    """Return one order's derived lifecycle status for its authenticated owner."""
+    order = order_repository.get_order_status(
+        session, order_id=order_id, user_id=user_id
+    )
+    if order is None:
+        raise OrderNotFoundError("Order not found.")
+    return TrackOrderOutput(
+        order_id=int(order["order_id"]),
+        status=order["status"],
+        total=int(order["total"]),
+        eta_minutes=int(order["eta_minutes"]),
+        placed_at=order["placed_at"],
+    )
+
+
+def cancel_order(
+    session: Session, *, user_id: int, order_id: int
+) -> CancelOrderOutput:
+    """Cancel the caller's order only while its derived status permits cancellation."""
+    with session.begin():
+        order = order_repository.get_order_status(
+            session, order_id=order_id, user_id=user_id
+        )
+        if order is None:
+            raise OrderNotFoundError("Order not found.")
+        status = str(order["status"])
+        if status not in {"PLACED", "ACCEPTED"}:
+            _reject(
+                f"Order cannot be cancelled while its status is {status}. "
+                "Cancellation is available only while PLACED or ACCEPTED."
+            )
+        if not order_repository.cancel_order_if_allowed(
+            session, order_id=order_id, user_id=user_id
+        ):
+            _reject(
+                "Order status changed before cancellation could complete. "
+                "Track the order and try again if it is still PLACED or ACCEPTED."
+            )
+        return CancelOrderOutput(order_id=order_id, status="CANCELLED")

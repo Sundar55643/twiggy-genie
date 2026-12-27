@@ -445,7 +445,7 @@ async def test_mcp_authentication_schema_and_two_user_isolation() -> None:
     tools = {tool.name: tool for tool in await server.list_tools()}
     assert set(tools) == {
         "search_restaurants", "get_menu", "add_to_cart", "view_cart",
-        "preview_order", "place_order",
+        "preview_order", "place_order", "track_order", "cancel_order",
     }
     input_schema = tools["add_to_cart"].input_schema
     assert set(input_schema["properties"]) == {"dish_id", "quantity"}
