@@ -639,6 +639,35 @@ def test_llm_client_uses_configured_request_timeout(monkeypatch) -> None:
     assert result == {"role": "assistant", "content": "Hello"}
 
 
+def test_llm_client_sends_low_reasoning_effort(monkeypatch) -> None:
+    import app.services.chat as chat_service
+    from app.config import LLMConfiguration
+
+    response_body = json.dumps(
+        {"choices": [{"message": {"role": "assistant", "content": "Hello"}}]}
+    ).encode()
+    request_payloads: list[dict[str, Any]] = []
+
+    def fake_urlopen(request, timeout):
+        del timeout
+        request_payloads.append(json.loads(request.data))
+        return BytesIO(response_body)
+
+    monkeypatch.setattr(chat_service.urllib.request, "urlopen", fake_urlopen)
+    chat_service._request_completion(
+        LLMConfiguration(
+            base_url="https://llm.example.invalid/v1",
+            api_key="test-key",
+            model="test-model",
+        ),
+        messages=[],
+        tools=[],
+    )
+
+    assert len(request_payloads) == 1
+    assert request_payloads[0]["reasoning_effort"] == "low"
+
+
 def test_llm_http_error_logs_only_status(monkeypatch, caplog) -> None:
     from urllib.error import HTTPError
 

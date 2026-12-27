@@ -179,6 +179,7 @@ def _request_completion(
         "model": configuration.model,
         "messages": messages,
         "temperature": 0.2,
+        "reasoning_effort": "low",
     }
     if tools:
         payload["tools"] = tools
