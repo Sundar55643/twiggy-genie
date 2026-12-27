@@ -19,7 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import Field, StrictStr
+from pydantic import Field, StrictStr, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -27,6 +27,7 @@ from starlette.middleware.authentication import AuthenticationMiddleware
 from starlette.types import Receive, Scope, Send
 
 from app.mcp_server.auth import DatabaseTokenVerifier, SessionFactoryProvider
+from app.schemas.orders import OrderPreview, PlaceOrderInput, PlaceOrderOutput
 from app.schemas.restaurant_search import (
     AddToCartInput,
     AddToCartOutput,
@@ -36,6 +37,9 @@ from app.schemas.restaurant_search import (
     SearchRestaurantsOutput,
     ViewCartOutput,
 )
+from app.services.orders import OrderRejectedError
+from app.services.orders import place_order as run_place_order
+from app.services.orders import preview_order as run_preview_order
 from app.services.restaurant_search import SearchProfileMissingError
 from app.services.restaurant_search import add_to_cart as run_add_to_cart
 from app.services.restaurant_search import get_menu as run_get_menu
@@ -257,6 +261,104 @@ def create_mcp_asgi_app(
             return await asyncio.to_thread(view_cart_in_worker)
         except (SQLAlchemyError, RuntimeError, ValueError):
             raise ToolError("Cart lookup is temporarily unavailable. Please try again.") from None
+
+    @server.tool(
+        name="preview_order",
+        description=(
+            "Create a five-minute order preview for the authenticated user's complete cart. "
+            "The preview rechecks current dish prices, diet and allergens, restaurant status, "
+            "budget and ETA. Do not call place_order until the user has explicitly approved "
+            "this preview. For totals above ₹2,000, the returned second preview requires a "
+            "second explicit user approval."
+        ),
+        structured_output=True,
+    )
+    async def preview_order(context: Context) -> OrderPreview:
+        """Return the authenticated user's validated cart preview."""
+        request_params = context.request_context.params or {}
+        raw_arguments = request_params.get("arguments")
+        if raw_arguments is not None and (
+            not isinstance(raw_arguments, Mapping) or bool(raw_arguments)
+        ):
+            raise ToolError("preview_order does not accept arguments. Call it without arguments.")
+
+        access_token = get_access_token()
+        if access_token is None or access_token.subject is None:
+            raise ToolError("Authentication is required to preview an order. Please retry with your bearer token.")
+        try:
+            user_id = int(access_token.subject)
+            if user_id <= 0:
+                raise ValueError
+        except ValueError:
+            raise ToolError("The authenticated user context is invalid. Please obtain a fresh bearer token.") from None
+
+        def preview_in_worker() -> OrderPreview:
+            session_factory = session_factory_provider()
+            if session_factory is None:
+                raise RuntimeError("Database session factory is unavailable")
+            with session_factory() as session:
+                return run_preview_order(session, user_id=user_id)
+
+        try:
+            return await asyncio.to_thread(preview_in_worker)
+        except OrderRejectedError as exc:
+            raise ToolError(str(exc)) from None
+        except (SQLAlchemyError, RuntimeError, ValueError):
+            raise ToolError("Order preview is temporarily unavailable. Please try again.") from None
+
+    @server.tool(
+        name="place_order",
+        description=(
+            "Place an order using exactly one confirmation_id from a current preview. "
+            "Only invoke this tool after the user explicitly says yes or confirms the exact "
+            "preview. A confirmation ID alone is not consent. For an order above ₹2,000, "
+            "the first call returns a new step-2 preview; obtain a second explicit approval "
+            "before calling this tool with that new confirmation_id."
+        ),
+        structured_output=True,
+    )
+    async def place_order(
+        confirmation_id: Annotated[StrictStr, Field(min_length=36, max_length=36)],
+        context: Context,
+    ) -> PlaceOrderOutput:
+        """Place only after the caller has obtained the user's explicit approval."""
+        request_params = context.request_context.params or {}
+        raw_arguments = request_params.get("arguments")
+        if not isinstance(raw_arguments, Mapping) or set(raw_arguments) != {"confirmation_id"}:
+            raise ToolError("Only confirmation_id is accepted. Send that field only.")
+
+        access_token = get_access_token()
+        if access_token is None or access_token.subject is None:
+            raise ToolError("Authentication is required to place an order. Please retry with your bearer token.")
+        try:
+            user_id = int(access_token.subject)
+            if user_id <= 0:
+                raise ValueError
+        except ValueError:
+            raise ToolError("The authenticated user context is invalid. Please obtain a fresh bearer token.") from None
+
+        try:
+            order_input = PlaceOrderInput(confirmation_id=confirmation_id)
+        except ValidationError:
+            raise ToolError("The confirmation_id is invalid. Request a fresh order preview.") from None
+
+        def place_in_worker() -> PlaceOrderOutput:
+            session_factory = session_factory_provider()
+            if session_factory is None:
+                raise RuntimeError("Database session factory is unavailable")
+            with session_factory() as session:
+                return run_place_order(
+                    session,
+                    user_id=user_id,
+                    confirmation_id=order_input.confirmation_id,
+                )
+
+        try:
+            return await asyncio.to_thread(place_in_worker)
+        except OrderRejectedError as exc:
+            raise ToolError(str(exc)) from None
+        except (SQLAlchemyError, RuntimeError, ValueError):
+            raise ToolError("Order placement is temporarily unavailable. Please try again.") from None
 
     # Starlette builds middleware in reverse so requests run in this order:
     # AuthenticationMiddleware -> AuthContextMiddleware -> RequireAuthMiddleware -> MCP.

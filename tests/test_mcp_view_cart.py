@@ -337,7 +337,10 @@ async def test_mcp_empty_schema_auth_and_cross_user_isolation() -> None:
     app = create_app(database_url=None, session_factory=backend, mcp_server=server)  # type: ignore[arg-type]
     tools = {tool.name: tool for tool in await server.list_tools()}
 
-    assert set(tools) == {"search_restaurants", "get_menu", "add_to_cart", "view_cart"}
+    assert set(tools) == {
+        "search_restaurants", "get_menu", "add_to_cart", "view_cart",
+        "preview_order", "place_order",
+    }
     input_schema = tools["view_cart"].input_schema
     assert input_schema["properties"] == {}
     assert input_schema.get("required", []) == []
