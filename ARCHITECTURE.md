@@ -203,13 +203,13 @@ Production structural inspection and dataset import were completed. The producti
 - Authenticated production MCP discovery and invocation have not been evidenced.
 - Latest full local pytest: 291 passed, 1 skipped in 19.75 seconds.
 - Ruff: All checks passed; git diff --check: clean.
-- Production Gemini chat requests logged transport timeouts. The model-list endpoint worked; direct generation requests to Hydrogen and Flash timed out without HTTP responses. A later local OpenAI-compatible Chat Completions request using gemini-3.5-flash-lite returned TWIGGY GENIE WORKS. Vercel LLM_MODEL has not yet been changed, so production chat remains unverified.
+- Production Gemini chat requests logged transport timeouts. The model-list endpoint worked; direct generation requests to Hydrogen and Flash timed out without HTTP responses. A later local OpenAI-compatible Chat Completions request using gemini-3.5-flash-lite returned TWIGGY GENIE WORKS. After Vercel was switched to gemini-3.5-flash-lite and redeployed, the live browser Genie chat returned restaurant and dosa recommendations for Chennai. A later frontend deployment added safe Markdown rendering; the browser now shows formatted headings, bold text and lists.
 - The official 40-intent evaluation has not been completed/evidenced.
 - A dedicated real-PostgreSQL cart concurrency integration test has not been run.
 
 ## 13. Known risks
 
-1. Production Gemini generation remains unverified. The compatible endpoint succeeded locally with gemini-3.5-flash-lite, but Vercel LLM_MODEL must be updated and live /api/chat retested.
+1. Production Gemini generation was verified by a live browser chat after switching to gemini-3.5-flash-lite. The frontend Markdown renderer was subsequently deployed and visually verified.
 2. Full authenticated production MCP tools/list and tool invocation remain to be tested.
 3. Official sample-intent success, violations, latency and cost metrics remain unverified.
 4. Fake-session unit tests do not prove real PostgreSQL concurrency serialization.

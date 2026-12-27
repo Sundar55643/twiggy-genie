@@ -25,7 +25,7 @@ Twiggy Genie combines a FastAPI commerce backend, an authenticated Streamable HT
 | MCP tool registry | Implemented in source | All eight required names are registered in app/mcp_server/server.py |
 | MCP authentication gate | Responding | Anonymous /mcp request returned HTTP 401 with Bearer challenge |
 | Authenticated remote MCP session | Not fully verified | Production tools/list plus authenticated tool invocation still needs an end-to-end check |
-| Genie Gemini generation | Compatible API succeeds locally; production retest pending | gemini-3.5-flash-lite returned expected text through OpenAI-compatible Chat Completions locally; Vercel model setting and live Genie retest remain pending |
+| Genie Gemini generation | Live production chat responded | After switching to gemini-3.5-flash-lite, the browser chat returned Chennai restaurant and dosa recommendations; assistant Markdown now renders as headings, bold text and lists |
 | Project automated tests | Passed locally | 291 passed, 1 skipped; Ruff and git diff --check passed |
 | Official 40-intent evaluator | Not completed / not evidenced | pytest results are not the official challenge intent score |
 
@@ -37,9 +37,9 @@ The application uses these environment variable names:
 - LLM_API_KEY — secret; never disclose
 - LLM_MODEL
 
-The OpenAI-compatible base URL is https://generativelanguage.googleapis.com/v1beta/openai/. The API key authenticated to the model-list endpoint (HTTP 200), which returned 75 model records including models/gemini-4-hydrogen, models/gemini-3.8-flash and models/gemini-3.5-flash-lite. Direct generation requests to Hydrogen (90-second client timeout) and Flash (30-second client timeout) ended with a PowerShell WebException and no HTTP response. A subsequent direct OpenAI-compatible Chat Completions request using gemini-3.5-flash-lite returned the expected text TWIGGY GENIE WORKS. This proves local generation through the same API style used by the application for that model. Vercel LLM_MODEL has not yet been changed and a successful production /api/chat response is still pending.
+The OpenAI-compatible base URL is https://generativelanguage.googleapis.com/v1beta/openai/. The API key authenticated to the model-list endpoint (HTTP 200), which returned 75 model records including models/gemini-4-hydrogen, models/gemini-3.8-flash and models/gemini-3.5-flash-lite. Direct generation requests to Hydrogen (90-second client timeout) and Flash (30-second client timeout) ended with a PowerShell WebException and no HTTP response. A subsequent direct OpenAI-compatible Chat Completions request using gemini-3.5-flash-lite returned the expected text TWIGGY GENIE WORKS. This proves local generation through the same API style used by the application for that model. After Vercel was configured with gemini-3.5-flash-lite and redeployed, the live browser Genie chat returned restaurant and dosa recommendations for Chennai. A subsequent frontend deployment also corrected Markdown display: headings, bold text and lists now render as formatted elements rather than literal Markdown markers. This is observed in the production browser on 28 December 2026.
 
-The latest chat code uses a 60-second provider timeout and sends reasoning_effort: low (commit bd4cd3e). The previous Hydrogen configuration timed out, but gemini-3.5-flash-lite passed a local compatible-endpoint generation test. The production model setting and live Genie response remain to be verified.
+The latest chat code uses a 60-second provider timeout and sends reasoning_effort: low (commit bd4cd3e). The previous Hydrogen configuration timed out, but gemini-3.5-flash-lite passed a local compatible-endpoint generation test. The live browser Genie chat has returned restaurant and dosa recommendations after deployment with gemini-3.5-flash-lite. The frontend Markdown renderer has also been deployed and visually verified.
 
 ## Product workflow
 

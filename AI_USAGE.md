@@ -7,7 +7,7 @@ Twiggy Genie was developed as a solo project for India AI Open Round 2. The auth
 - **GitHub Copilot Agent / Copilot Fusion:** code implementation and focused test-writing assistance in VS Code.
 - **Codex:** implementation assistance and code/test review during earlier tasks.
 - **ChatGPT:** task decomposition, architecture planning, security review, debugging analysis, documentation and verification support.
-- **Google Gemini API:** intended runtime provider for Genie chat. Production live text generation was not verified during final testing. A later local OpenAI-compatible generation request succeeded using gemini-3.5-flash-lite; production configuration still needs updating and retesting.
+- **Google Gemini API:** intended runtime provider for Genie chat. Production live text generation was verified on 28 December 2026: after Vercel was configured with gemini-3.5-flash-lite and redeployed, the browser Genie chat returned Chennai restaurant and dosa recommendations. A subsequent frontend update rendered Markdown headings, bold text and lists correctly.
 
 ## Development milestones
 
@@ -18,7 +18,7 @@ Twiggy Genie was developed as a solo project for India AI Open Round 2. The auth
 | A2 — Tracking and cancellation | User-owned order tracking, derived lifecycle and cancellation rules | Implemented and committed |
 | B1 — Frontend | Browser signup/login, profile, restaurant discovery, cart/order UI and Genie chat surface | Implemented in app/web/index.html and deployed |
 | A3 — REST APIs | Auth, profile, search, menu, cart, preview, placement, tracking, cancellation and evaluator token routes | Implemented as REST adapters over shared services |
-| A4 — Genie chat | Persistent multi-turn conversations, restricted model tool allowlist, tool traces, preview display and frontend confirmation flow | Implemented; successful production model inference remains unverified |
+| A4 — Genie chat | Persistent multi-turn conversations, restricted model tool allowlist, tool traces, preview display and frontend confirmation flow | Implemented; production inference was verified with gemini-3.5-flash-lite on 28 December 2026 |
 | Explicit confirmation correction | Required user_confirmed: true before REST placement service is invoked | Focused/full automated tests passed; the field is an application approval signal, not cryptographic proof of a human click |
 | Gemini diagnostics | Provider logs expose only HTTP status or transport exception category | Committed as 10e4842 |
 | Gemini timeout adjustment | Provider request timeout increased to 60 seconds with a focused test | Committed as a27a74b |
@@ -63,9 +63,9 @@ These are the project's automated tests. They are not the official 40-intent com
 - Vercel /api/chat logs repeatedly showed llm_provider_transport_error category=TimeoutError.
 - Gemini model-list request authenticated with HTTP 200 and returned 75 model records, including Hydrogen and 3.8 Flash.
 - Direct OpenAI-compatible generation attempts to Hydrogen (90-second timeout) and Flash (30-second timeout) ended in PowerShell WebException without an HTTP response.
-- A subsequent OpenAI-compatible Chat Completions request using gemini-3.5-flash-lite returned the expected text TWIGGY GENIE WORKS. This was a local manual test, not yet a successful production /api/chat test.
+- A subsequent OpenAI-compatible Chat Completions request using gemini-3.5-flash-lite returned the expected text TWIGGY GENIE WORKS. After switching the Vercel model to gemini-3.5-flash-lite and redeploying, the live browser Genie chat returned restaurant and dosa recommendations for Chennai.
 - Local DNS resolution and TCP port 443 connectivity to Google's API host succeeded.
-- The deployed low-reasoning-effort change did not resolve the Hydrogen timeout. The local gemini-3.5-flash-lite compatible-endpoint test succeeded; Vercel model configuration and production chat retest remain outstanding.
+- The deployed low-reasoning-effort change did not resolve the Hydrogen timeout. The local gemini-3.5-flash-lite compatible-endpoint test succeeded; Production chat responded with gemini-3.5-flash-lite; the frontend Markdown rendering fix was then deployed and visually verified.
 
 ## Security and privacy practices
 
@@ -79,7 +79,7 @@ These are the project's automated tests. They are not the official 40-intent com
 
 ## Remaining verification
 
-1. Diagnose Gemini inference timeout.
+1. Verify multi-turn edits, safety refusals, tool-call traces and the complete browser ordering journey.
 2. Complete authenticated production MCP discovery and safe tool calls.
 3. Run the official 40 sample-intent evaluation and report observed success, violations, tool calls, latency and cost.
 4. Verify the browser ordering journey in an incognito session.

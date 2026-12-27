@@ -57,10 +57,10 @@ Pytest emitted a non-fatal pytest-asyncio deprecation warning because the defaul
 - Local DNS resolution and TCP 443 connectivity to Google's API host succeeded.
 - Direct text generation to Hydrogen timed out after 90.18 seconds with a PowerShell WebException and no HTTP status.
 - Direct generation to Flash timed out after 30 seconds with a PowerShell WebException and no HTTP status.
-- A later OpenAI-compatible Chat Completions test with gemini-3.5-flash-lite returned SUCCESS: TWIGGY GENIE WORKS. This was a local manual test; Vercel LLM_MODEL remains to be switched and production Genie retested.
+- A later OpenAI-compatible Chat Completions test with gemini-3.5-flash-lite returned SUCCESS: TWIGGY GENIE WORKS. Vercel was switched to gemini-3.5-flash-lite and redeployed; the live browser Genie chat returned Chennai restaurant and dosa recommendations on 28 December 2026.
 - Vercel /api/chat logs repeatedly showed llm_provider_transport_error category=TimeoutError.
 - reasoning_effort: low was committed/deployed but did not resolve the timeout.
-- Root cause of the production timeout remains unconfirmed. The OpenAI-compatible endpoint works locally with gemini-3.5-flash-lite. Do not claim production chat works until Vercel is updated and /api/chat returns a real response.
+- Root cause of the production timeout remains unconfirmed. The OpenAI-compatible endpoint works locally with gemini-3.5-flash-lite. Production chat has now returned a real browser response with gemini-3.5-flash-lite. The frontend Markdown formatting correction is also deployed and visually verified.
 
 ## Environment variable names
 
@@ -78,7 +78,7 @@ schema.sql is a fresh-database schema, not an incremental migration. Production 
 
 ## Remaining verification
 
-1. Diagnose Gemini inference timeouts.
+1. Verify multi-turn edits, safety refusals and tool traces; retain the production deployment.
 2. Verify authenticated production MCP tools/list and safe tool invocations.
 3. Run the official 40-intent evaluation and record real success/violation/latency/cost metrics.
 4. Verify the complete browser ordering journey.
