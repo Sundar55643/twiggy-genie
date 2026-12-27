@@ -1085,7 +1085,10 @@
         try {
           const result = await api("/api/orders", {
             method:"POST",
-            body: JSON.stringify({ confirmation_id: currentPreview.confirmation_id })
+            body: JSON.stringify({
+              confirmation_id: currentPreview.confirmation_id,
+              user_confirmed: true
+            })
           });
           if (result.status === "second_confirmation_required" && result.preview) {
             currentPreview = result.preview;

@@ -8,6 +8,7 @@ Vercel-provided variables in deployment. A missing ``.env`` file is tolerated.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -29,6 +30,42 @@ def _load_root_dotenv() -> None:
 
 class DatabaseConfigurationError(ValueError):
     """Raised when database settings do not meet the application's TLS policy."""
+
+
+@dataclass(frozen=True)
+class LLMConfiguration:
+    """OpenAI-compatible chat-completions configuration from process environment."""
+
+    base_url: str
+    api_key: str
+    model: str
+
+
+class LLMConfigurationError(ValueError):
+    """Raised when the required chat provider configuration is unavailable."""
+
+
+def get_llm_configuration() -> LLMConfiguration:
+    """Return configured LLM settings without exposing secrets in errors."""
+    base_url = os.environ.get("LLM_BASE_URL", "").strip()
+    api_key = os.environ.get("LLM_API_KEY", "").strip()
+    model = os.environ.get("LLM_MODEL", "").strip()
+    if not base_url or not api_key or not model:
+        raise LLMConfigurationError(
+            "Genie chat is not configured. Set LLM_BASE_URL, LLM_API_KEY and LLM_MODEL."
+        )
+
+    parsed = urlsplit(base_url)
+    if (
+        parsed.scheme not in {"https", "http"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise LLMConfigurationError(
+            "LLM_BASE_URL must be an HTTP(S) endpoint without embedded credentials."
+        )
+    return LLMConfiguration(base_url=base_url, api_key=api_key, model=model)
 
 
 def get_database_url_from_environment() -> str | None:

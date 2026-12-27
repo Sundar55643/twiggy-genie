@@ -5,7 +5,15 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    field_validator,
+)
 
 
 class PreviewOrderInput(BaseModel):
@@ -31,6 +39,12 @@ class PlaceOrderInput(BaseModel):
         except ValueError:
             raise ValueError("confirmation_id must be a UUID") from None
         return value
+
+
+class RestPlaceOrderInput(PlaceOrderInput):
+    """REST placement requires a separate explicit user approval signal."""
+
+    user_confirmed: StrictBool
 
 
 class PreviewItem(BaseModel):

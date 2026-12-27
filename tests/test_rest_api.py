@@ -306,15 +306,50 @@ async def test_rest_routes_auth_profile_and_order_confirmation_flow(monkeypatch)
         )
         cart = await client.get("/api/cart", headers=headers)
         preview = await client.post("/api/orders/preview", headers=headers)
-        first_place = await client.post(
+        missing_confirmation = await client.post(
             "/api/orders",
             headers=headers,
             json={"confirmation_id": preview.json()["confirmation_id"]},
         )
+        false_confirmation = await client.post(
+            "/api/orders",
+            headers=headers,
+            json={
+                "confirmation_id": preview.json()["confirmation_id"],
+                "user_confirmed": False,
+            },
+        )
+        non_boolean_confirmation = await client.post(
+            "/api/orders",
+            headers=headers,
+            json={
+                "confirmation_id": preview.json()["confirmation_id"],
+                "user_confirmed": 1,
+            },
+        )
+        first_place = await client.post(
+            "/api/orders",
+            headers=headers,
+            json={
+                "confirmation_id": preview.json()["confirmation_id"],
+                "user_confirmed": True,
+            },
+        )
+        second_false_confirmation = await client.post(
+            "/api/orders",
+            headers=headers,
+            json={
+                "confirmation_id": first_place.json()["preview"]["confirmation_id"],
+                "user_confirmed": False,
+            },
+        )
         second_place = await client.post(
             "/api/orders",
             headers=headers,
-            json={"confirmation_id": first_place.json()["preview"]["confirmation_id"]},
+            json={
+                "confirmation_id": first_place.json()["preview"]["confirmation_id"],
+                "user_confirmed": True,
+            },
         )
         tracked = await client.get("/api/orders/44", headers=headers)
         cancelled = await client.post("/api/orders/44/cancel", headers=headers)
@@ -359,7 +394,11 @@ async def test_rest_routes_auth_profile_and_order_confirmation_flow(monkeypatch)
     assert restaurants.status_code == menu_response.status_code == 200
     assert cart_item.status_code == cart.status_code == 200
     assert preview.status_code == 200
+    assert missing_confirmation.status_code == 422
+    assert false_confirmation.status_code == 400
+    assert non_boolean_confirmation.status_code == 422
     assert first_place.json()["status"] == "second_confirmation_required"
+    assert second_false_confirmation.status_code == 400
     assert second_place.json() == {
         "status": "placed",
         "order_id": 44,

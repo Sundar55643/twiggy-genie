@@ -15,8 +15,8 @@ from app.schemas.orders import (
     CancelOrderInput,
     CancelOrderOutput,
     OrderPreview,
-    PlaceOrderInput,
     PlaceOrderOutput,
+    RestPlaceOrderInput,
     TrackOrderInput,
     TrackOrderOutput,
 )
@@ -143,10 +143,15 @@ def preview_order(
 
 @router.post("/orders", response_model=PlaceOrderOutput)
 def create_order(
-    order: PlaceOrderInput,
+    order: RestPlaceOrderInput,
     user_id: Annotated[int, Depends(authenticated_user_id)],
     session: Annotated[Session, Depends(get_db_session)],
 ) -> PlaceOrderOutput:
+    if order.user_confirmed is not True:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Explicit user confirmation is required to place this order.",
+        )
     try:
         return run_place_order(
             session,

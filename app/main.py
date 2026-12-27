@@ -12,6 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.auth import router as auth_router
+from app.api.chat import router as chat_router
 from app.api.commerce import router as commerce_router
 from app.api.eval import router as evaluation_router
 from app.api.profile import router as profile_router
@@ -54,6 +55,7 @@ def create_app(
     application.include_router(auth_router)
     application.include_router(profile_router)
     application.include_router(commerce_router)
+    application.include_router(chat_router)
     mcp_asgi_app = create_mcp_asgi_app(
         lambda: getattr(application.state, "session_factory", None),
         server=mcp_server,
