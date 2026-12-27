@@ -7,7 +7,7 @@ Twiggy Genie was developed as a solo project for India AI Open Round 2. The auth
 - **GitHub Copilot Agent / Copilot Fusion:** code implementation and focused test-writing assistance in VS Code.
 - **Codex:** implementation assistance and code/test review during earlier tasks.
 - **ChatGPT:** task decomposition, architecture planning, security review, debugging analysis, documentation and verification support.
-- **Google Gemini API:** intended runtime provider for Genie chat. Successful live text generation was not verified during final testing because requests timed out.
+- **Google Gemini API:** intended runtime provider for Genie chat. Production live text generation was not verified during final testing. A later local OpenAI-compatible generation request succeeded using gemini-3.5-flash-lite; production configuration still needs updating and retesting.
 
 ## Development milestones
 
@@ -63,8 +63,9 @@ These are the project's automated tests. They are not the official 40-intent com
 - Vercel /api/chat logs repeatedly showed llm_provider_transport_error category=TimeoutError.
 - Gemini model-list request authenticated with HTTP 200 and returned 75 model records, including Hydrogen and 3.8 Flash.
 - Direct OpenAI-compatible generation attempts to Hydrogen (90-second timeout) and Flash (30-second timeout) ended in PowerShell WebException without an HTTP response.
+- A subsequent OpenAI-compatible Chat Completions request using gemini-3.5-flash-lite returned the expected text TWIGGY GENIE WORKS. This was a local manual test, not yet a successful production /api/chat test.
 - Local DNS resolution and TCP port 443 connectivity to Google's API host succeeded.
-- The deployed low-reasoning-effort change did not resolve the inference timeout.
+- The deployed low-reasoning-effort change did not resolve the Hydrogen timeout. The local gemini-3.5-flash-lite compatible-endpoint test succeeded; Vercel model configuration and production chat retest remain outstanding.
 
 ## Security and privacy practices
 

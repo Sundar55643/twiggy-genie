@@ -203,13 +203,13 @@ Production structural inspection and dataset import were completed. The producti
 - Authenticated production MCP discovery and invocation have not been evidenced.
 - Latest full local pytest: 291 passed, 1 skipped in 19.75 seconds.
 - Ruff: All checks passed; git diff --check: clean.
-- Production Gemini chat requests logged transport timeouts. The model-list endpoint worked, but direct generation requests to Hydrogen and Flash timed out without HTTP responses.
+- Production Gemini chat requests logged transport timeouts. The model-list endpoint worked; direct generation requests to Hydrogen and Flash timed out without HTTP responses. A later local OpenAI-compatible Chat Completions request using gemini-3.5-flash-lite returned TWIGGY GENIE WORKS. Vercel LLM_MODEL has not yet been changed, so production chat remains unverified.
 - The official 40-intent evaluation has not been completed/evidenced.
 - A dedicated real-PostgreSQL cart concurrency integration test has not been run.
 
 ## 13. Known risks
 
-1. Gemini generation timeout remains unresolved; live chat must not be described as successfully verified.
+1. Production Gemini generation remains unverified. The compatible endpoint succeeded locally with gemini-3.5-flash-lite, but Vercel LLM_MODEL must be updated and live /api/chat retested.
 2. Full authenticated production MCP tools/list and tool invocation remain to be tested.
 3. Official sample-intent success, violations, latency and cost metrics remain unverified.
 4. Fake-session unit tests do not prove real PostgreSQL concurrency serialization.

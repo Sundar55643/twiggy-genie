@@ -57,9 +57,10 @@ Pytest emitted a non-fatal pytest-asyncio deprecation warning because the defaul
 - Local DNS resolution and TCP 443 connectivity to Google's API host succeeded.
 - Direct text generation to Hydrogen timed out after 90.18 seconds with a PowerShell WebException and no HTTP status.
 - Direct generation to Flash timed out after 30 seconds with a PowerShell WebException and no HTTP status.
+- A later OpenAI-compatible Chat Completions test with gemini-3.5-flash-lite returned SUCCESS: TWIGGY GENIE WORKS. This was a local manual test; Vercel LLM_MODEL remains to be switched and production Genie retested.
 - Vercel /api/chat logs repeatedly showed llm_provider_transport_error category=TimeoutError.
 - reasoning_effort: low was committed/deployed but did not resolve the timeout.
-- Root cause is not confirmed. Do not claim that live Gemini chat works or change model IDs blindly.
+- Root cause of the production timeout remains unconfirmed. The OpenAI-compatible endpoint works locally with gemini-3.5-flash-lite. Do not claim production chat works until Vercel is updated and /api/chat returns a real response.
 
 ## Environment variable names
 

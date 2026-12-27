@@ -25,7 +25,7 @@ Twiggy Genie combines a FastAPI commerce backend, an authenticated Streamable HT
 | MCP tool registry | Implemented in source | All eight required names are registered in app/mcp_server/server.py |
 | MCP authentication gate | Responding | Anonymous /mcp request returned HTTP 401 with Bearer challenge |
 | Authenticated remote MCP session | Not fully verified | Production tools/list plus authenticated tool invocation still needs an end-to-end check |
-| Genie Gemini generation | Provider issue unresolved | Production chat logs show llm_provider_transport_error category=TimeoutError |
+| Genie Gemini generation | Compatible API succeeds locally; production retest pending | gemini-3.5-flash-lite returned expected text through OpenAI-compatible Chat Completions locally; Vercel model setting and live Genie retest remain pending |
 | Project automated tests | Passed locally | 291 passed, 1 skipped; Ruff and git diff --check passed |
 | Official 40-intent evaluator | Not completed / not evidenced | pytest results are not the official challenge intent score |
 
@@ -37,9 +37,9 @@ The application uses these environment variable names:
 - LLM_API_KEY — secret; never disclose
 - LLM_MODEL
 
-The OpenAI-compatible base URL is https://generativelanguage.googleapis.com/v1beta/openai/. The API key authenticated to the model-list endpoint (HTTP 200), which returned 75 model records including models/gemini-4-hydrogen and models/gemini-3.8-flash. Separate direct generation requests to Hydrogen (90-second client timeout) and Flash (30-second client timeout) ended with a PowerShell WebException and no HTTP response. Production /api/chat logs also showed provider transport timeouts.
+The OpenAI-compatible base URL is https://generativelanguage.googleapis.com/v1beta/openai/. The API key authenticated to the model-list endpoint (HTTP 200), which returned 75 model records including models/gemini-4-hydrogen, models/gemini-3.8-flash and models/gemini-3.5-flash-lite. Direct generation requests to Hydrogen (90-second client timeout) and Flash (30-second client timeout) ended with a PowerShell WebException and no HTTP response. A subsequent direct OpenAI-compatible Chat Completions request using gemini-3.5-flash-lite returned the expected text TWIGGY GENIE WORKS. This proves local generation through the same API style used by the application for that model. Vercel LLM_MODEL has not yet been changed and a successful production /api/chat response is still pending.
 
-The latest chat code uses a 60-second provider timeout and sends reasoning_effort: low (commit bd4cd3e). This did not resolve the observed timeouts. The root cause is unconfirmed. The web chat is deployed, but successful live AI generation has not been verified.
+The latest chat code uses a 60-second provider timeout and sends reasoning_effort: low (commit bd4cd3e). The previous Hydrogen configuration timed out, but gemini-3.5-flash-lite passed a local compatible-endpoint generation test. The production model setting and live Genie response remain to be verified.
 
 ## Product workflow
 

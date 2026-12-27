@@ -41,7 +41,7 @@ Solo India AI Open Round 2 project: Twiggy Genie, an MCP-powered food discovery 
 - 07eaefe: final documentation update (README, architecture, AI usage, notes, .env.example).
 
 ## Critical unresolved issues
-1. **Gemini inference:** Model-list request authenticated successfully (HTTP 200) and returned 75 models, including models/gemini-4-hydrogen and models/gemini-3.8-flash. Local DNS and TCP 443 succeeded. Direct OpenAI-compatible generation tests to Hydrogen (90 seconds) and Flash (30 seconds) ended with PowerShell WebException and no HTTP status. Vercel /api/chat shows llm_provider_transport_error category=TimeoutError. The 60-second application timeout and reasoning_effort: low did not fix it. Root cause is not confirmed.
+1. **Gemini inference:** Model-list request authenticated successfully (HTTP 200) and returned 75 models, including models/gemini-4-hydrogen and models/gemini-3.8-flash. Local DNS and TCP 443 succeeded. Direct OpenAI-compatible generation tests to Hydrogen (90 seconds) and Flash (30 seconds) ended with PowerShell WebException and no HTTP status. Vercel /api/chat shows llm_provider_transport_error category=TimeoutError. The 60-second application timeout and reasoning_effort: low did not fix the earlier Hydrogen timeout. A later OpenAI-compatible Chat Completions test using gemini-3.5-flash-lite succeeded locally and returned TWIGGY GENIE WORKS. Vercel LLM_MODEL has not yet been switched; production Genie still needs verification.
 2. **Authenticated remote MCP:** Anonymous /mcp returns HTTP 401 with Bearer challenge, as expected. A production authenticated MCP tools/list and tool invocation have not been completed/evidenced.
 3. **Official evaluation:** The official 40-intent evaluation suite and success/violation/latency/cost report have not been completed/evidenced.
 4. **Concurrency:** A dedicated real-PostgreSQL cart-concurrency integration test has not been run.
@@ -57,7 +57,7 @@ Real values belong only in private local .env or Vercel secrets. .env.example mu
 
 ## Next priorities
 1. Preserve the submission and verify that AccioJob accepted it.
-2. Diagnose Gemini generation using one bounded native API request (not more speculative model changes).
+2. Change Vercel LLM_MODEL to gemini-3.5-flash-lite, redeploy, and verify one live Genie chat response.
 3. Verify authenticated production MCP discovery and safe calls.
 4. Run the official challenge evaluation and record genuine results.
 5. Keep the production URL live through 31 January 2027.
