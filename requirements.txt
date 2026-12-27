@@ -1,0 +1,9 @@
+
+# Runtime dependencies for the FastAPI and MCP application.
+fastapi==0.168.4
+mcp==2.4.1
+pydantic==2.14.4
+psycopg[binary]==3.3.11
+python-dotenv==1.2.4
+SQLAlchemy==2.1.10
+starlette==1.11.2
